@@ -11,7 +11,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon-48.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=6">
+<link rel="stylesheet" href="./styles.css?v=7">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
@@ -22,7 +22,7 @@
     <span class="brand-copy"><strong>SAMSUNG</strong><small>SMART REMOTE</small></span>
   </a>
   <div class="top-actions">
-    <button class="mobile-settings" id="mobileSettings" type="button" aria-expanded="false" aria-controls="connectionColumn" aria-label="Configurações de conexão"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button>
+    <button class="mobile-settings" style="display:none" id="mobileSettings" type="button" aria-expanded="false" aria-controls="connectionColumn" aria-label="Configurações de conexão"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button>
     <div class="connection-indicator" id="connectionBadge" data-state="disconnected">
       <span class="status-dot"></span><span id="connectionLabel">DESCONECTADO</span>
     </div>
@@ -58,7 +58,7 @@
 </section>
 </aside>
 
-<section class="digital-remote" aria-label="Controle remoto digital">
+<section class="digital-remote" style="display:none" aria-label="Controle remoto digital">
   <div class="digital-heading"><div><span>CONTROLE REMOTO</span><strong>Samsung TV</strong></div><span class="digital-subtitle">Sua TV, à mão</span></div>
   <div class="quick-row"><button class="digital-btn power" type="button" aria-label="Ligar / desligar" data-key="KEY_POWER"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 5.8a8 8 0 1 0 11.4 0"/></svg></button><button class="digital-btn " type="button" aria-label="Fonte" data-key="KEY_SOURCE"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v14h-6M3 12h12m-4-4 4 4-4 4"/></svg></button><button class="digital-btn " type="button" aria-label="Informações" data-key="KEY_INFO"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6m0-9h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18"/></svg></button><button class="digital-btn " type="button" aria-label="Configurações da TV" data-key="KEY_TOOLS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button></div>
   <div class="direction-pad" aria-label="Navegação"><button class="digital-btn dir-up" type="button" aria-label="Navegar para cima" data-key="KEY_UP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button><button class="digital-btn dir-left" type="button" aria-label="Navegar para esquerda" data-key="KEY_LEFT" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><button class="digital-btn dir-ok" type="button" aria-label="OK / Confirmar" data-key="KEY_ENTER"><span>OK</span></button><button class="digital-btn dir-right" type="button" aria-label="Navegar para direita" data-key="KEY_RIGHT" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button><button class="digital-btn dir-down" type="button" aria-label="Navegar para baixo" data-key="KEY_DOWN" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button></div>
