@@ -839,6 +839,16 @@
   font-size:13px;
   line-height:1.5;
 }
+.guide-open-status {
+  margin:10px 0 0;
+  padding:9px 11px;
+  border:1px solid #34466a;
+  border-radius:9px;
+  background:#1d63ff12;
+  color:#b9cfff;
+  font-size:11px;
+  line-height:1.4;
+}
 .guide-steps {
   display:grid;
   gap:15px;
@@ -878,14 +888,6 @@
   line-height:1.5;
 }
 .guide-steps li b { color:#fff; }
-.guide-open-button {
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  min-height:48px;
-  text-align:center;
-  text-decoration:none;
-}
 .guide-continue-button {
   width:100%;
   min-height:48px;
@@ -925,5 +927,5 @@
   .guide-step-number { width:26px; height:26px; }
   .guide-steps li strong { font-size:12px; }
   .guide-steps li p { font-size:11px; }
-  .guide-open-button,.guide-continue-button { min-height:46px; font-size:11px; }
+  .guide-continue-button { min-height:46px; font-size:11px; }
 }
