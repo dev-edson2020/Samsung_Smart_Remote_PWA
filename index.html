@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=20">
 <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=21">
 <link rel="apple-touch-icon" href="./icons/icon-192.png?v=20">
-<link rel="stylesheet" href="./styles.css?v=17">
+<link rel="stylesheet" href="./styles.css?v=18">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
@@ -45,7 +45,7 @@
   </div>
   <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
   <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
-  <a class="certificate-link" id="certificateLink" href="https://192.168.1.4:8002/api/v2/" target="_blank" rel="noopener noreferrer">Abrir página de segurança da TV <span>↗</span></a>
+
   <p class="small-note">Na primeira conexão, siga as instruções que aparecem na tela para liberar o acesso à TV.</p>
 </section>
 <section class="panel desktop-only">
@@ -98,7 +98,7 @@
   <ol>
     <li>Deixe a TV e o celular/notebook conectados à mesma rede Wi-Fi.</li>
     <li>No controle, toque em <strong>Conectar</strong>.</li>
-    <li>Na janela que aparecer, toque em <strong>Abrir página da TV</strong>.</li>
+    <li>A página da TV abrirá automaticamente em outra aba.</li>
     <li>No Chrome, toque em <strong>Avançado</strong> e depois em <strong>Acessar 192.168.1.4 (não seguro)</strong>.</li>
     <li>Volte para o controle e toque em <strong>Já liberei o acesso — conectar</strong>.</li>
     <li>Quando a mensagem aparecer na televisão, escolha <strong>Permitir</strong>.</li>
@@ -129,11 +129,12 @@
     <button class="dialog-close" id="closeFirstConnectionDialog" type="button" aria-label="Fechar">×</button>
     <span class="eyebrow">CONFIGURAÇÃO ÚNICA</span>
     <h2 id="firstConnectionTitle">Libere o acesso à sua TV</h2>
-    <p class="guide-intro">Faça estes passos para permitir que o controle encontre sua Samsung.</p>
+    <p class="guide-intro">A página da TV será aberta automaticamente em outra aba. Siga os passos abaixo e depois volte para concluir.</p>
+    <p class="guide-open-status" id="guideOpenStatus" role="status" aria-live="polite">Abrindo a página da TV...</p>
     <ol class="guide-steps">
       <li>
         <span class="guide-step-number">1</span>
-        <div><strong>Abra a página da TV</strong><p>Toque no botão azul abaixo. Uma nova aba do Chrome será aberta.</p></div>
+        <div><strong>Na página da TV</strong><p>Se aparecer “Sua conexão não é particular”, toque em <b>Avançado</b>.</p></div>
       </li>
       <li>
         <span class="guide-step-number">2</span>
@@ -148,11 +149,10 @@
         <div><strong>Confirme na televisão</strong><p>Quando a TV mostrar o pedido de conexão, escolha <b>Permitir</b>.</p></div>
       </li>
     </ol>
-    <a class="primary-button full-button guide-open-button" id="openCertificatePage" href="https://192.168.1.4:8002/api/v2/" target="_blank" rel="noopener noreferrer">ABRIR PÁGINA DA TV</a>
     <button class="guide-continue-button" id="continueConnectionButton" type="button">JÁ LIBEREI O ACESSO — CONECTAR</button>
     <p class="guide-note">Você só precisa fazer isso uma vez neste aparelho.</p>
   </div>
 </dialog>
-<script src="./app.js?v=24" defer></script>
+<script src="./app.js?v=25" defer></script>
 </body>
 </html>
