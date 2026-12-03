@@ -46,7 +46,7 @@
   <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
   <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
   <a class="certificate-link" id="certificateLink" href="https://192.168.1.4:8002/api/v2/" target="_blank" rel="noopener noreferrer">Preparar conexão segura da TV <span>↗</span></a>
-  <p class="small-note">Na primeira conexão em cada aparelho, a TV pode pedir autorização. Se aparecer, escolha <strong>Permitir</strong>.</p>
+  <p class="small-note">Na primeira conexão, o app abrirá a página segura da TV. Se o Chrome avisar, toque em <strong>Avançado → Acessar</strong>. Depois volte e toque em <strong>Já autorizei</strong>; na TV, escolha <strong>Permitir</strong>.</p>
 </section>
 <section class="panel desktop-only">
   <span class="eyebrow">ATALHOS</span><h2>Use também o teclado</h2>
@@ -97,11 +97,11 @@
   <span class="eyebrow">PRIMEIRO ACESSO</span><h2>Se não conectar</h2>
   <ol>
     <li>Confirme que celular/notebook e TV estão no mesmo Wi-Fi.</li>
-    <li>Abra <strong>Preparar conexão segura da TV</strong>.</li>
-    <li>Se o navegador permitir, confirme o certificado local da TV. Alguns navegadores podem impedir essa exceção.</li>
-    <li>Volte ao controle e toque em <strong>Conectar</strong>.</li>
+    <li>Toque em <strong>Conectar</strong>. Na primeira tentativa, o app abrirá automaticamente a página segura da TV.</li>
+    <li>Se o Chrome mostrar um aviso, escolha <strong>Avançado → Acessar</strong>.</li>
+    <li>Volte ao app, toque em <strong>Já autorizei</strong> e, quando a TV perguntar, escolha <strong>Permitir</strong>.</li>
   </ol>
-  <p class="small-note">O navegador não permite ignorar automaticamente o certificado próprio da TV. A possibilidade de confirmar o certificado depende do navegador.</p>
+  <p class="small-note">Essa confirmação do certificado normalmente é necessária apenas no primeiro acesso daquele aparelho à TV.</p>
 </section>
 </aside>
 </main>
@@ -122,6 +122,6 @@
   <button class="primary-button full-button" id="closeInstallDialogBottom" type="button">ENTENDI</button>
 </div>
 </dialog>
-<script src="./app.js?v=22" defer></script>
+<script src="./app.js?v=23" defer></script>
 </body>
 </html>
