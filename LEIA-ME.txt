@@ -1,0 +1,35 @@
+SAMSUNG SMART REMOTE — PWA RESPONSIVA
+
+O pacote contém uma aplicação web instalável (PWA) para Android, notebook e desktop.
+Foi usada a primeira imagem aprovada do controle, com o fundo azul externo removido.
+A imagem fica transparente sobre o fundo grafite do aplicativo.
+
+INSTALAÇÃO
+Este ZIP é o pacote-fonte pronto para hospedagem, não um APK Android.
+1. Publique o conteúdo desta pasta na raiz de um projeto Vercel ou outro host HTTPS.
+2. Abra a URL HTTPS no Chrome do Android ou no Chrome/Edge do notebook.
+3. Android: escolha Instalar aplicativo / Adicionar à tela inicial.
+4. Notebook: use o ícone Instalar na barra de endereço ou o botão Instalar da página.
+5. iPhone/iPad: Safari > Compartilhar > Adicionar à Tela de Início.
+
+CONEXÃO COM A TV
+- IP inicial: 192.168.1.4 (pode ser alterado na tela).
+- TV e aparelho devem estar na mesma rede Wi-Fi.
+- Comunicação: WebSocket seguro Samsung na porta 8002.
+- Cada navegador/aparelho mantém seu próprio token. Na primeira conexão pelo celular,
+  a TV pode pedir autorização novamente; escolha Permitir.
+- Se o navegador não confiar no certificado local da TV, abra no mesmo navegador:
+  https://192.168.1.4:8002/api/v2/
+  Se o navegador permitir, confirme o aviso do certificado e volte ao controle. Essa exce??o pode n?o funcionar em todos os navegadores.
+- Se o Chrome pedir permissão para acessar a rede local, permita.
+- O navegador não permite que a página ignore automaticamente um certificado TLS não confiável.
+
+CONTROLES
+Power, Source, Netflix, YouTube, Home,
+direcional com OK, volume, mudo, canais, voltar, menu, informações e configurações.
+No notebook: setas, Enter, Esc, Backspace, +, -, M.
+
+VALIDAÇÃO
+Consulte os resultados dos testes da entrega para conhecer a valida??o realizada.
+A conexão real deve ser testada no navegador, após publicação HTTPS e aceitação do
+certificado local da Samsung. O pacote não altera o aplicativo Python que já funciona.

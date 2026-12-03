@@ -1,0 +1,310 @@
+const APP_NAME = "Samsung Smart Remote";
+const DEFAULT_TV_IP = "192.168.1.4";
+const CROP = { x: 256, y: 12, width: 512, height: 1525 };
+const APP_IDS = {
+  NETFLIX: "11101200001",
+  YOUTUBE: "111299001912"
+};
+
+const $ = id => document.getElementById(id);
+const ui = {
+  ip: $("tvIp"), connect: $("connectButton"),
+  badge: $("connectionBadge"), badgeLabel: $("connectionLabel"),
+  state: $("connectionState"), status: $("statusText"), detail: $("statusDetail"),
+  cert: $("certificateLink"), layer: $("hotspotLayer"), caption: $("remoteCaption"),
+  install: $("installButton"), toast: $("toast"), installDialog: $("installDialog")
+};
+
+let socket = null, connected = false, connecting = false, denied = false;
+let deferredInstallPrompt = null, toastTimer = null;
+let holdTimeout = null, holdInterval = null;
+let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
+
+function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
+function getToken(ip) {
+  try { return localStorage.getItem(tokenKey(ip)) || ""; } catch { return ""; }
+}
+function saveToken(ip, token) {
+  if (!token) return;
+  try { localStorage.setItem(tokenKey(ip), token); } catch {}
+}
+function showToast(message) {
+  ui.toast.textContent = message;
+  ui.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ui.toast.classList.remove("show"), 3000);
+}
+function setStatus(state, label, detail) {
+  ui.badge.dataset.state = state;
+  ui.state.dataset.state = state;
+  ui.badgeLabel.textContent = label.toUpperCase();
+  ui.status.textContent = label;
+  ui.detail.textContent = detail;
+}
+function validIPv4(value) {
+  const p = value.split(".");
+  return p.length === 4 && p.every(v => /^\d{1,3}$/.test(v) && Number(v) >= 0 && Number(v) <= 255);
+}
+function updateCertificateLink() {
+  const ip = ui.ip.value.trim() || DEFAULT_TV_IP;
+  ui.cert.href = `https://${ip}:8002/api/v2/`;
+}
+
+function sendKey(key) {
+  if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
+    showToast("Conecte-se à TV antes de usar o controle.");
+    return;
+  }
+  const payload = {
+    method: "ms.remote.control",
+    params: { Cmd: "Click", DataOfCmd: key, Option: "false", TypeOfRemote: "SendRemoteKey" }
+  };
+  try {
+    socket.send(JSON.stringify(payload));
+    ui.caption.textContent = `Comando enviado: ${key.replace("KEY_", "")}`;
+  } catch {
+    setStatus("error", "Falha ao enviar", "A conexão com a TV foi interrompida.");
+  }
+}
+function launchApp(name) {
+  if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
+    showToast("Conecte-se à TV antes de abrir aplicativos.");
+    return;
+  }
+  const appId = APP_IDS[name];
+  if (!appId) return;
+  const payload = {
+    method: "ms.channel.emit",
+    params: {
+      event: "ed.apps.launch", to: "host",
+      data: { appId, action_type: "DEEP_LINK" }
+    }
+  };
+  try {
+    socket.send(JSON.stringify(payload));
+    ui.caption.textContent = `Abrindo ${name}...`;
+  } catch {
+    setStatus("error", "Falha ao abrir", "Não foi possível enviar o comando à TV.");
+  }
+}
+
+function connectToTv() {
+  if (connecting || connected) return;
+  const ip = ui.ip.value.trim();
+  if (!validIPv4(ip)) {
+    showToast("Informe um endereço IP válido para a TV.");
+    ui.ip.focus();
+    return;
+  }
+  if (!window.isSecureContext && location.hostname !== "localhost") {
+    setStatus("error", "HTTPS necessário", "Abra o aplicativo por um endereço HTTPS para acessar a TV na rede local.");
+    return;
+  }
+  if (!("WebSocket" in window)) {
+    setStatus("error", "Navegador incompatível", "Este navegador não oferece suporte ao WebSocket.");
+    return;
+  }
+
+  try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
+  updateCertificateLink();
+  clearTimeout(reconnectTimer);
+  denied = false;
+  connecting = true;
+  ui.connect.disabled = true;
+  ui.connect.textContent = "CONECTANDO...";
+  setStatus("connecting", "Conectando", "Aguardando a resposta da televisão...");
+
+  const params = new URLSearchParams();
+  params.set("name", btoa(APP_NAME));
+  const token = getToken(ip);
+  if (token) params.set("token", token);
+  const url = `wss://${ip}:8002/api/v2/channels/samsung.remote.control?${params.toString()}`;
+
+  try { socket = new WebSocket(url); }
+  catch {
+    connecting = false;
+    ui.connect.disabled = false;
+    ui.connect.textContent = "CONECTAR";
+    setStatus("error", "Não foi possível conectar", "Verifique o IP e a rede Wi-Fi da TV.");
+    return;
+  }
+
+  const currentSocket = socket;
+  connectionTimeout = setTimeout(() => {
+    if (currentSocket === socket && !connected) {
+      setStatus("error", "Tempo de conex?o esgotado", "Verifique a TV, a rede local e o certificado; depois tente novamente.");
+      currentSocket.close();
+    }
+  }, 30000);
+  socket.addEventListener("open", () => {
+    setStatus("connecting", "Aguardando autorização", "Se a TV mostrar a pergunta de conexão, escolha Permitir.");
+  });
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    const eventName = message.event || "";
+    const data = message.data || {};
+    if (eventName === "ms.channel.connect") {
+      clearTimeout(connectionTimeout);
+      reconnectAttempts = 0;
+      if (data.token) saveToken(ip, String(data.token));
+      connected = true;
+      connecting = false;
+      denied = false;
+      ui.connect.disabled = false;
+      ui.connect.textContent = "CONECTADO";
+      setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
+      ui.caption.textContent = "Toque ou clique nos botões do controle";
+      showToast("Conectado à Samsung TU8000.");
+    } else if (eventName === "ms.channel.unauthorized") {
+      clearTimeout(connectionTimeout);
+      denied = true;
+      connected = false;
+      connecting = false;
+      ui.connect.disabled = false;
+      ui.connect.textContent = "TENTAR NOVAMENTE";
+      setStatus("error", "Autorização recusada", "A TV recusou a conexão. Confira a lista de dispositivos e tente novamente.");
+    }
+  });
+  socket.addEventListener("error", () => {
+    if (!connected && !denied) {
+      setStatus("error", "Falha na conexão segura", "Abra o endereço de certificado da TV, aceite o aviso do navegador e tente novamente.");
+    }
+  });
+  socket.addEventListener("close", event => {
+    clearTimeout(connectionTimeout);
+    const wasConnected = connected;
+    connected = false;
+    connecting = false;
+    ui.connect.disabled = false;
+    ui.connect.textContent = "CONECTAR";
+    if (denied) return;
+    if (wasConnected) {
+      setStatus("disconnected", "Conexão encerrada", "A TV encerrou a conexão. Toque em Conectar para voltar.");
+    } else if (event.code !== 1000) {
+      setStatus("error", "Conexão encerrada", "Confira o certificado local da TV e se os dois aparelhos estão no mesmo Wi-Fi.");
+    } else {
+      setStatus("disconnected", "Desconectado", "Pronto para conectar à TV.");
+    }
+  });
+}
+
+function stopHold() {
+  clearTimeout(holdTimeout);
+  clearInterval(holdInterval);
+  holdTimeout = null;
+  holdInterval = null;
+}
+function addHotspot(label, kind, value, x1, y1, x2, y2, options = {}) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `hotspot${options.className ? " " + options.className : ""}`;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.style.left = `${((x1 - CROP.x) / CROP.width) * 100}%`;
+  button.style.top = `${((y1 - CROP.y) / CROP.height) * 100}%`;
+  button.style.width = `${((x2 - x1) / CROP.width) * 100}%`;
+  button.style.height = `${((y2 - y1) / CROP.height) * 100}%`;
+  const run = () => kind === "app" ? launchApp(value) : sendKey(value);
+
+  button.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    try { button.setPointerCapture(event.pointerId); } catch {}
+    run();
+    if (options.repeat) {
+      stopHold();
+      holdTimeout = setTimeout(() => { holdInterval = setInterval(run, 145); }, 380);
+    }
+  });
+  ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"].forEach(type => {
+    button.addEventListener(type, stopHold);
+  });
+  button.addEventListener("click", event => { if (event.detail === 0) run(); });
+  ui.layer.appendChild(button);
+}
+function buildHotspots() {
+  const zones = [
+    ["Ligar / desligar","key","KEY_POWER",290,80,430,210],
+    ["Fonte","key","KEY_SOURCE",585,85,740,210],
+    ["Netflix","app","NETFLIX",285,225,435,325],
+    ["YouTube","app","YOUTUBE",435,225,585,325],
+    ["Home","key","KEY_HOME",440,340,585,440],
+    ["Aumentar volume","key","KEY_VOLUP",300,835,420,970,{repeat:true}],
+    ["Diminuir volume","key","KEY_VOLDOWN",300,1000,420,1120,{repeat:true}],
+    ["Mudo","key","KEY_MUTE",445,865,580,980],
+    ["Voltar","key","KEY_RETURN",445,995,580,1115],
+    ["Aumentar canal","key","KEY_CHUP",610,835,725,970,{repeat:true}],
+    ["Diminuir canal","key","KEY_CHDOWN",610,1000,725,1120,{repeat:true}],
+    ["Menu","key","KEY_MENU",295,1140,430,1280],
+    ["Informações","key","KEY_INFO",445,1140,580,1280],
+    ["Configurações","key","KEY_TOOLS",590,1140,735,1280]
+  ];
+  zones.forEach(zone => addHotspot(...zone));
+  addHotspot("Navegar para cima","key","KEY_UP",420,455,604,574,{repeat:true});
+  addHotspot("Navegar para a esquerda","key","KEY_LEFT",320,575,435,735,{repeat:true});
+  addHotspot("OK / Confirmar","key","KEY_ENTER",436,574,588,726,{className:"hotspot--ok"});
+  addHotspot("Navegar para a direita","key","KEY_RIGHT",589,575,705,735,{repeat:true});
+  addHotspot("Navegar para baixo","key","KEY_DOWN",420,736,604,845,{repeat:true});
+}
+
+function handleKeyboard(event) {
+  const target = event.target;
+  if (event.ctrlKey || event.altKey || event.metaKey || (target && (target.isContentEditable || /^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(target.tagName))) || ui.installDialog.open) return;
+  const keys = {
+    ArrowUp:"KEY_UP", ArrowDown:"KEY_DOWN", ArrowLeft:"KEY_LEFT", ArrowRight:"KEY_RIGHT",
+    Enter:"KEY_ENTER", Escape:"KEY_RETURN", Backspace:"KEY_RETURN", Home:"KEY_HOME",
+    "+":"KEY_VOLUP", "=":"KEY_VOLUP", "-":"KEY_VOLDOWN", m:"KEY_MUTE", M:"KEY_MUTE"
+  };
+  if (!keys[event.key]) return;
+  event.preventDefault();
+  sendKey(keys[event.key]);
+}
+function showInstallHelp() {
+  if (typeof ui.installDialog.showModal === "function") ui.installDialog.showModal();
+  else showToast("Use o menu do navegador e escolha Instalar aplicativo ou Adicionar à tela inicial.");
+}
+async function installApp() {
+  if (!deferredInstallPrompt) { showInstallHelp(); return; }
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+}
+function setupInstall() {
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (standalone) ui.install.hidden = true;
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    ui.install.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    ui.install.hidden = true;
+    showToast("Samsung Smart Remote instalado.");
+  });
+  ui.install.addEventListener("click", installApp);
+  $("closeInstallDialog").addEventListener("click", () => ui.installDialog.close());
+  $("closeInstallDialogBottom").addEventListener("click", () => ui.installDialog.close());
+}
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => console.warn("Modo offline indisponível."));
+    });
+  }
+}
+function init() {
+  try { ui.ip.value = localStorage.getItem("samsung-smart-remote-tv-ip") || DEFAULT_TV_IP; }
+  catch { ui.ip.value = DEFAULT_TV_IP; }
+  updateCertificateLink();
+  ui.ip.addEventListener("input", updateCertificateLink);
+  ui.connect.addEventListener("click", connectToTv);
+  ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
+  document.addEventListener("keydown", handleKeyboard);
+  buildHotspots();
+  setupInstall();
+  registerServiceWorker();
+  window.addEventListener("offline", () => showToast("Sem internet. O controle abre, mas precisa da rede local para falar com a TV."));
+  window.addEventListener("online", () => showToast("Rede disponível."));
+}
+init();

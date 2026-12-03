@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<meta name="description" content="Controle remoto para Samsung Smart TV na rede local.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Samsung Remote">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon-48.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="stylesheet" href="./styles.css">
+<title>Samsung Smart Remote</title>
+</head>
+<body>
+<div class="app-shell">
+<header class="topbar">
+  <a class="brand" href="./" aria-label="Samsung Smart Remote - Início">
+    <img src="./icons/icon-192.png" alt="" class="brand-icon">
+    <span class="brand-copy"><strong>SAMSUNG</strong><small>SMART REMOTE</small></span>
+  </a>
+  <div class="top-actions">
+    <div class="connection-indicator" id="connectionBadge" data-state="disconnected">
+      <span class="status-dot"></span><span id="connectionLabel">DESCONECTADO</span>
+    </div>
+    <button class="install-button" id="installButton" type="button">↓ Instalar</button>
+  </div>
+</header>
+
+<main class="workspace">
+<aside class="side-column connection-column">
+<section class="panel connection-panel">
+  <div class="panel-heading"><span class="eyebrow">SUA TELEVISÃO</span><span class="panel-icon">⌁</span></div>
+  <h1>Conexão</h1>
+  <p class="panel-description">Conecte o controle à mesma rede Wi-Fi da sua Samsung.</p>
+  <label class="field-label" for="tvIp">Endereço IP da TV</label>
+  <div class="connection-row">
+    <input id="tvIp" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="192.168.1.4" aria-label="IP da televisão">
+    <button id="connectButton" class="primary-button" type="button">CONECTAR</button>
+  </div>
+  <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
+  <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
+  <a class="certificate-link" id="certificateLink" href="https://192.168.1.4:8002/api/v2/" target="_blank" rel="noopener noreferrer">Preparar conexão segura da TV <span>↗</span></a>
+  <p class="small-note">Na primeira conexão em cada aparelho, a TV pode pedir autorização. Se aparecer, escolha <strong>Permitir</strong>.</p>
+</section>
+<section class="panel desktop-only">
+  <span class="eyebrow">ATALHOS</span><h2>Use também o teclado</h2>
+  <div class="key-list">
+    <div><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><span>Navegar</span></div>
+    <div><kbd>Enter</kbd><span>Confirmar</span></div>
+    <div><kbd>Esc</kbd><span>Voltar</span></div>
+    <div><kbd>+</kbd><kbd>−</kbd><span>Volume</span></div>
+    <div><kbd>M</kbd><span>Mudo</span></div>
+  </div>
+</section>
+</aside>
+
+<section class="remote-stage" aria-label="Controle remoto Samsung">
+  <div class="remote-wrap" id="remoteWrap">
+    <img id="remoteImage" src="./assets/remote-control.png" alt="Controle remoto Samsung com botões clicáveis" draggable="false">
+    <div class="hotspot-layer" id="hotspotLayer" aria-label="Botões do controle"></div>
+  </div>
+  <p class="remote-caption" id="remoteCaption">Toque ou clique nos botões do controle</p>
+</section>
+
+<aside class="side-column info-column">
+<section class="panel tv-panel">
+  <span class="eyebrow">DISPOSITIVO</span>
+  <div class="tv-name-row"><div class="tv-symbol">▣</div><div><h2>Samsung TU8000</h2><p>Smart TV • Tizen</p></div></div>
+  <div class="divider"></div>
+  <div class="info-row"><span>Rede</span><strong>Wi-Fi local</strong></div>
+  <div class="info-row"><span>Porta segura</span><strong>8002 / WSS</strong></div>
+  <div class="info-row"><span>Aplicativo</span><strong>Samsung Smart Remote</strong></div>
+</section>
+<section class="panel help-panel">
+  <span class="eyebrow">PRIMEIRO ACESSO</span><h2>Se não conectar</h2>
+  <ol>
+    <li>Confirme que celular/notebook e TV estão no mesmo Wi-Fi.</li>
+    <li>Abra <strong>Preparar conexão segura da TV</strong>.</li>
+    <li>Se o navegador permitir, confirme o certificado local da TV. Alguns navegadores podem impedir essa exce??o.</li>
+    <li>Volte ao controle e toque em <strong>Conectar</strong>.</li>
+  </ol>
+  <p class="small-note">O navegador não permite ignorar automaticamente o certificado próprio da TV. Essa confirmação é feita uma vez em cada navegador/aparelho.</p>
+</section>
+</aside>
+</main>
+
+<footer class="footer"><span>Samsung Smart Remote</span><span>Conexão local • Comandos enviados pela sua rede</span></footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="install-dialog" id="installDialog">
+<div class="dialog-content">
+  <button class="dialog-close" id="closeInstallDialog" type="button" aria-label="Fechar">×</button>
+  <span class="eyebrow">INSTALAR APLICATIVO</span><h2>Tenha o controle na tela inicial</h2>
+  <div class="install-instructions">
+    <p><strong>Android (Chrome)</strong><br>Abra o menu ⋮ e escolha <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</p>
+    <p><strong>iPhone / iPad (Safari)</strong><br>Toque em Compartilhar e escolha <strong>Adicionar à Tela de Início</strong>.</p>
+    <p><strong>Notebook (Chrome / Edge)</strong><br>Use o ícone de instalação na barra de endereço ou o botão Instalar da página.</p>
+  </div>
+  <button class="primary-button full-button" id="closeInstallDialogBottom" type="button">ENTENDI</button>
+</div>
+</dialog>
+<script src="./app.js" defer></script>
+</body>
+</html>
