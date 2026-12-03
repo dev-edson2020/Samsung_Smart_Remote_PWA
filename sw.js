@@ -1,6 +1,6 @@
-const CACHE_NAME = "samsung-smart-remote-v11";
+const CACHE_NAME = "samsung-smart-remote-v12";
 const ASSETS = [
-  "./", "./index.html", "./styles.css?v=11", "./app.js", "./manifest.webmanifest",
+  "./", "./index.html", "./styles.css?v=12", "./app.js", "./manifest.webmanifest",
   "./assets/remote-control.png", "./icons/icon-192.png", "./icons/icon-512.png",
   "./icons/icon-maskable-512.png", "./icons/apple-touch-icon.png", "./icons/favicon-48.png"
 ];
