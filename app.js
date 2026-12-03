@@ -31,6 +31,25 @@ function saveToken(ip, token) {
   if (!token) return;
   try { localStorage.setItem(tokenKey(ip), token); } catch {}
 }
+function certificateReadyKey(ip) { return `samsung-smart-remote-cert-ready:${ip}`; }
+function certificatePendingKey(ip) { return `samsung-smart-remote-cert-pending:${ip}`; }
+function isCertificateReady(ip) {
+  if (getToken(ip)) return true;
+  try { return localStorage.getItem(certificateReadyKey(ip)) === "1"; } catch { return false; }
+}
+function isCertificatePending(ip) {
+  try { return localStorage.getItem(certificatePendingKey(ip)) === "1"; } catch { return false; }
+}
+function setCertificatePending(ip) {
+  try { localStorage.setItem(certificatePendingKey(ip), "1"); } catch {}
+}
+function clearCertificatePending(ip) {
+  try { localStorage.removeItem(certificatePendingKey(ip)); } catch {}
+}
+function markCertificateReady(ip) {
+  try { localStorage.setItem(certificateReadyKey(ip), "1"); } catch {}
+  clearCertificatePending(ip);
+}
 function showToast(message) {
   ui.toast.textContent = message;
   ui.toast.classList.add("show");
@@ -284,6 +303,42 @@ function connectToTv() {
     return;
   }
 
+  // No primeiro acesso, abrir automaticamente a página HTTPS local da TV.
+  // O navegador exige que o usuário confirme manualmente o certificado.
+  if (!isCertificateReady(ip) && !isCertificatePending(ip)) {
+    try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
+    updateCertificateLink();
+    setCertificatePending(ip);
+
+    let openedCertificatePage = false;
+    try {
+      const certificateTab = window.open(ui.cert.href, "_blank");
+      if (certificateTab) {
+        certificateTab.opener = null;
+        openedCertificatePage = true;
+      }
+    } catch {}
+
+    if (!openedCertificatePage) {
+      try {
+        ui.cert.click();
+        openedCertificatePage = true;
+      } catch {}
+    }
+
+    ui.connect.disabled = false;
+    ui.connect.textContent = "JÁ AUTORIZEI";
+    setStatus(
+      "connecting",
+      "Etapa 1 de 2: segurança da TV",
+      openedCertificatePage
+        ? "Abrimos a página segura da TV. Se o Chrome mostrar um aviso, toque em Avançado e depois em Acessar. Volte aqui e toque em JÁ AUTORIZEI."
+        : "Abra o link Preparar conexão segura da TV. No Chrome, toque em Avançado e depois em Acessar. Volte aqui e toque em JÁ AUTORIZEI."
+    );
+    showToast("Confirme o certificado da TV na aba aberta e volte ao aplicativo.");
+    return;
+  }
+
   try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
   closeAppControlSocket();
   installedApps = [];
@@ -301,23 +356,33 @@ function connectToTv() {
   if (token) params.set("token", token);
   const url = `wss://${ip}:8002/api/v2/channels/samsung.remote.control?${params.toString()}`;
 
+  let socketOpened = false;
   try { socket = new WebSocket(url); }
   catch {
     connecting = false;
+    clearCertificatePending(ip);
     ui.connect.disabled = false;
     ui.connect.textContent = "CONECTAR";
-    setStatus("error", "Não foi possível conectar", "Verifique o IP e a rede Wi-Fi da TV.");
+    setStatus("error", "Não foi possível conectar", "Confira o IP e tente novamente. Na primeira conexão, o app abrirá a etapa de segurança automaticamente.");
     return;
   }
 
   const currentSocket = socket;
   connectionTimeout = setTimeout(() => {
     if (currentSocket === socket && !connected) {
-      setStatus("error", "Tempo de conex?o esgotado", "Verifique a TV, a rede local e o certificado; depois tente novamente.");
+      if (!socketOpened) {
+        clearCertificatePending(ip);
+        ui.connect.textContent = "CONECTAR";
+      }
+      setStatus("error", "Tempo de conexão esgotado", socketOpened
+        ? "A TV não respondeu. Confira se ela está ligada e escolha Permitir se aparecer o pedido."
+        : "O certificado da TV ainda não foi confirmado. Toque em Conectar para abrir novamente a etapa de segurança.");
       currentSocket.close();
     }
   }, 30000);
   socket.addEventListener("open", () => {
+    socketOpened = true;
+    markCertificateReady(ip);
     setStatus("connecting", "Aguardando autorização", "Se a TV mostrar a pergunta de conexão, escolha Permitir.");
   });
   socket.addEventListener("message", event => {
@@ -358,7 +423,14 @@ function connectToTv() {
   });
   socket.addEventListener("error", () => {
     if (!connected && !denied) {
-      setStatus("error", "Falha na conexão segura", "Abra o endereço de certificado da TV, aceite o aviso do navegador e tente novamente.");
+      if (!socketOpened) {
+        clearCertificatePending(ip);
+        ui.connect.disabled = false;
+        ui.connect.textContent = "CONECTAR";
+        setStatus("error", "Certificado ainda não autorizado", "Na primeira conexão, o Chrome precisa confiar no certificado da TV. Toque em Conectar para abrir essa etapa automaticamente.");
+      } else {
+        setStatus("error", "Falha na conexão com a TV", "Confira se o celular e a TV estão na mesma rede Wi-Fi e tente novamente.");
+      }
     }
   });
   socket.addEventListener("close", event => {
@@ -371,10 +443,16 @@ function connectToTv() {
     ui.connect.disabled = false;
     ui.connect.textContent = "CONECTAR";
     if (denied) return;
+    if (!socketOpened) {
+      clearCertificatePending(ip);
+      ui.connect.textContent = "CONECTAR";
+    }
     if (wasConnected) {
       setStatus("disconnected", "Conexão encerrada", "A TV encerrou a conexão. Toque em Conectar para voltar.");
+    } else if (!socketOpened && event.code !== 1000) {
+      setStatus("error", "Certificado não confirmado", "Toque em Conectar para abrir automaticamente a página segura da TV e concluir a primeira etapa.");
     } else if (event.code !== 1000) {
-      setStatus("error", "Conexão encerrada", "Confira o certificado local da TV e se os dois aparelhos estão no mesmo Wi-Fi.");
+      setStatus("error", "Conexão encerrada", "Confira se os dois aparelhos estão na mesma rede Wi-Fi e tente novamente.");
     } else {
       setStatus("disconnected", "Desconectado", "Pronto para conectar à TV.");
     }
@@ -518,7 +596,14 @@ function init() {
   try { ui.ip.value = localStorage.getItem("samsung-smart-remote-tv-ip") || DEFAULT_TV_IP; }
   catch { ui.ip.value = DEFAULT_TV_IP; }
   updateCertificateLink();
-  ui.ip.addEventListener("input", updateCertificateLink);
+  ui.ip.addEventListener("input", () => {
+    updateCertificateLink();
+    ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "JÁ AUTORIZEI" : "CONECTAR";
+  });
+  if (isCertificatePending(ui.ip.value.trim())) {
+    ui.connect.textContent = "JÁ AUTORIZEI";
+    setStatus("connecting", "Etapa de segurança pendente", "Se já confirmou o certificado na outra aba, toque em JÁ AUTORIZEI para continuar.");
+  }
   ui.connect.addEventListener("click", connectToTv);
   ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
   document.addEventListener("keydown", handleKeyboard);
