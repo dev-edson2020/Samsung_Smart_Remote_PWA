@@ -643,3 +643,11 @@
   .rocker-row .digital-btn.mute { width:48px;height:48px; }
   .digital-btn.app-btn { height:42px; }
 }
+
+
+/* DESKTOP REMOTE HEIGHT FIX v13 — aumenta apenas a altura do controle em telas baixas. */
+@media (min-width:701px) and (max-height:680px) {
+  .digital-remote {
+    height: min(460px, calc(100dvh - 132px));
+  }
+}
