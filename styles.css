@@ -695,3 +695,46 @@
     margin:0 auto;
   }
 }
+
+
+/* DESKTOP POWER BUTTON v15 — botão Power no canto superior esquerdo do controle.
+   Exclusivo para desktop; o botão Power do cabeçalho mobile permanece intacto. */
+.desktop-power { display:none; }
+@media (min-width:701px) {
+  .digital-remote { position:relative; }
+  .digital-remote .desktop-power {
+    display:grid;
+    place-items:center;
+    position:absolute;
+    top:14px;
+    left:14px;
+    z-index:5;
+    width:44px;
+    height:44px;
+    padding:0;
+    border:1px solid #65333e;
+    border-radius:50%;
+    background:linear-gradient(145deg,#302126,#1d191d);
+    color:#ef5967;
+    box-shadow:0 4px 12px #0008,0 0 10px #e5393520;
+  }
+  .digital-remote .desktop-power svg {
+    width:21px;
+    height:21px;
+    fill:none;
+    stroke:currentColor;
+    stroke-width:1.9;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+  }
+  .digital-remote .desktop-power:hover {
+    border-color:#8b3d49;
+    background:linear-gradient(145deg,#3a252b,#241b20);
+    color:#ff6674;
+  }
+  .digital-remote .desktop-power:active { transform:scale(.95); }
+  .digital-remote .desktop-power:focus-visible {
+    outline:2px solid #1d63ff;
+    outline-offset:3px;
+  }
+}
