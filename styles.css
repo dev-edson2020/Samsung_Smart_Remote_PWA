@@ -57,8 +57,7 @@
  .volume-group{width:min(100%,290px);text-align:center}.volume-group>span,.app-row>span{display:block;color:#aab7c6;font-size:10px;font-weight:700;letter-spacing:.12em;margin-bottom:5px}
  .volume-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:3px 8px;background:#18222d;border:1px solid #354252;border-radius:36px}.volume-row .digital-btn{width:52px;height:52px;background:transparent;border:0;box-shadow:none}
  .app-row{width:min(100%,330px);display:block;text-align:center;border:0;padding:0}.app-row>div{display:flex;gap:10px}.digital-btn.app-btn{flex:1;height:54px;font-size:14px;border-radius:14px}
- .more-controls{width:min(100%,330px);color:#dce8f2}.more-controls summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 14px;border:1px solid #354252;border-radius:12px;background:#151e29;cursor:pointer;font-size:13px;font-weight:650;list-style:none}.more-controls summary::-webkit-details-marker{display:none}.more-controls summary span{font-size:22px;font-weight:400}.more-controls[open] summary span{transform:rotate(45deg)}.more-controls summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
- .more-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:10px 0 4px}.more-grid .digital-btn{width:100%;height:68px;border-radius:12px;gap:2px;align-content:center}.more-grid .digital-btn svg{width:22px;height:22px}.more-label{font-size:11px;font-weight:600}
+ 
 }
 /* Approved mobile reference; desktop presentation and hotspot geometry remain untouched. */
 .brand-mobile,.mobile-power{display:none}
@@ -76,7 +75,7 @@
  .navigation-row{width:min(100%,300px);gap:8px;justify-content:center}.navigation-row .digital-btn,.play-unavailable{display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;width:auto;height:58px;border:1px solid #3b3b42;border-radius:28px;background:#222226;color:#fff;box-shadow:0 4px 10px #0009}.navigation-row .digital-btn svg{width:23px;height:23px}.navigation-row .digital-btn[data-key=KEY_HOME]{background:#1d63ff;border-color:#508aff}.nav-label,.play-unavailable small{font-size:10px;font-weight:600}.play-unavailable{color:#a1a1a8;font-size:16px}
  .rocker-row{width:min(100%,270px);display:flex;justify-content:space-between}.rocker{width:68px;height:clamp(112px,17dvh,140px);background:#222226;border-color:#3b3b42;box-shadow:0 5px 12px #0009}.rocker .digital-btn{width:54px;height:44px;background:transparent;border:0;box-shadow:none}.rocker span{color:#fff;font-size:11px}.rocker-row .digital-btn.mute{width:54px;height:54px;background:#222226;border-color:#3b3b42}
  .app-row{width:min(100%,310px);padding:0}.app-row>div{display:flex;gap:8px}.digital-btn.app-btn{height:50px;border-radius:25px;background:#222226;border-color:#3b3b42;color:#fff;font-size:13px;box-shadow:0 4px 10px #0009}.youtube-logo{display:inline-grid;place-items:center;width:22px;height:16px;border-radius:4px;background:#f00000;color:white;font-size:10px}.netflix-symbol{font-family:Arial,sans-serif;color:#e50914;font-size:24px;font-weight:900}
- .more-controls{width:min(100%,310px)}.more-controls summary{min-height:38px;background:#18181b;border-color:#34343a}.more-grid .digital-btn{background:#222226}
+ 
  .digital-btn:active{transform:scale(.95);background:#303039}.navigation-row .digital-btn[data-key=KEY_HOME]:active{background:#1450d2}
 }
 @media(max-width:700px) and (max-height:580px){html,body{height:auto;min-height:100%;overflow:auto}.app-shell{height:auto;min-height:100dvh}.workspace{min-height:560px}.digital-remote{min-height:550px}}
