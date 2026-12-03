@@ -929,3 +929,8 @@
   .guide-steps li p { font-size:11px; }
   .guide-continue-button { min-height:46px; font-size:11px; }
 }
+
+/* Aviso de conexão bem-sucedida: aparece por 2 segundos e some sem encerrar a conexão. */
+.connection-feedback-hidden {
+  display:none !important;
+}
