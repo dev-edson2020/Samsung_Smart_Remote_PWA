@@ -82,3 +82,285 @@
 @media(max-width:700px){.rocker{min-height:120px}.rocker .digital-btn{height:52px}.digital-btn.app-btn{height:52px}}
 @media(max-width:700px){.mobile-power .digital-btn.power{width:52px;height:52px}}
 @media(max-width:700px){.connection-indicator{top:30px}}
+
+
+/* DESKTOP DESIGN SYSTEM — alinhado ao mobile aprovado.
+   Todo este bloco começa em 701px: as regras mobile acima permanecem intactas. */
+@media (min-width:701px) {
+  html, body { background:#121214; }
+  body {
+    background:radial-gradient(ellipse at 50% 8%,#1c1d24 0%,#121214 58%,#0d0d10 100%);
+  }
+  .app-shell {
+    width:min(1560px,100%);
+    padding:20px clamp(22px,3.2vw,52px) 16px;
+  }
+  .topbar {
+    padding-bottom:15px;
+    border-bottom:1px solid #2d2d34;
+  }
+  .brand { gap:11px; }
+  .brand-icon {
+    width:42px;
+    height:42px;
+    border-radius:12px;
+    border:1px solid #353640;
+    box-shadow:0 4px 16px #0007;
+  }
+  .brand-copy strong {
+    color:#f5f5f7;
+    font-size:15px;
+    letter-spacing:.15em;
+  }
+  .brand-copy small {
+    color:#a3a3ad;
+    font-size:9px;
+    letter-spacing:.19em;
+  }
+  .top-actions { gap:12px; }
+  .connection-indicator {
+    min-height:38px;
+    padding:0 13px;
+    border:1px solid #303039;
+    border-radius:999px;
+    background:#18181b;
+    color:#e8e8ec;
+  }
+  .install-button {
+    min-height:42px;
+    padding:0 16px;
+    border:1px solid #3a3a44;
+    border-radius:12px;
+    background:#18181b;
+    color:#f0f0f3;
+    box-shadow:0 4px 12px #0004;
+  }
+  .install-button:hover {
+    border-color:#555562;
+    background:#222226;
+  }
+  .workspace {
+    grid-template-columns:minmax(270px,1fr) minmax(240px,300px) minmax(270px,1fr);
+    gap:clamp(18px,2.4vw,34px);
+    align-items:stretch;
+    padding:22px 0;
+  }
+  .side-column {
+    gap:16px;
+    justify-content:center;
+  }
+  .panel {
+    padding:21px;
+    border:1px solid #303039;
+    border-radius:20px;
+    background:linear-gradient(155deg,#1b1b20 0%,#17171b 100%);
+    box-shadow:0 14px 32px #0005;
+  }
+  .panel-heading {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:7px;
+  }
+  .panel-icon {
+    color:#1d63ff;
+    font-size:21px;
+    line-height:1;
+  }
+  .eyebrow {
+    color:#9696a1;
+    font-size:9px;
+    letter-spacing:.16em;
+  }
+  .panel h1, .panel h2 { color:#f5f5f7; }
+  .panel h1 {
+    margin:7px 0 9px;
+    font-size:22px;
+    letter-spacing:-.035em;
+  }
+  .panel h2 {
+    margin:8px 0 10px;
+    font-size:17px;
+    letter-spacing:-.025em;
+  }
+  .panel-description {
+    margin:0 0 20px;
+    color:#a8a8b1;
+    font-size:12px;
+    line-height:1.5;
+  }
+  .field-label {
+    color:#d5d5da;
+    font-size:11px;
+  }
+  .connection-row { gap:9px; }
+  .connection-row input {
+    height:46px;
+    padding:0 13px;
+    border:1px solid #393943;
+    border-radius:11px;
+    background:#101014;
+    color:#f4f4f6;
+  }
+  .connection-row input:focus {
+    border-color:#1d63ff;
+    box-shadow:0 0 0 3px #1d63ff22;
+  }
+  .primary-button {
+    min-height:46px;
+    padding:0 18px;
+    border:1px solid #3475ff;
+    border-radius:11px;
+    background:#1d63ff;
+    color:#fff;
+    box-shadow:0 5px 15px #1d63ff30;
+  }
+  .primary-button:hover {
+    background:#3474ff;
+    color:#fff;
+  }
+  .connection-state { margin-top:15px; }
+  .status-detail {
+    margin:7px 0 12px;
+    color:#a3a3ad;
+    font-size:12px;
+  }
+  .certificate-link {
+    color:#91baff;
+    font-size:12px;
+  }
+  .small-note {
+    margin-top:10px;
+    color:#a1a1aa;
+    font-size:11px;
+    line-height:1.5;
+  }
+  .desktop-only .key-list {
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:9px 12px;
+    margin-top:13px;
+  }
+  .desktop-only .key-list div {
+    min-width:0;
+    gap:5px;
+    color:#a8a8b1;
+    font-size:11px;
+    flex-wrap:wrap;
+  }
+  .desktop-only .key-list span { margin-left:3px; }
+  kbd {
+    min-width:28px;
+    padding:5px 7px;
+    border:1px solid #3b3b45;
+    border-radius:7px;
+    background:#222226;
+    color:#f1f1f4;
+  }
+  .remote-stage {
+    grid-column:auto;
+    grid-row:auto;
+    position:static;
+    align-self:center;
+    justify-content:center;
+    padding:17px 12px 13px;
+    border:1px solid #303039;
+    border-radius:22px;
+    background:radial-gradient(ellipse at 50% 32%,#202129 0%,#18181b 60%,#151518 100%);
+    box-shadow:0 14px 32px #0005;
+  }
+  .remote-wrap {
+    height:min(66dvh,700px);
+    filter:drop-shadow(0 18px 24px #0009);
+  }
+  .remote-caption {
+    margin-top:9px;
+    color:#9999a3;
+    font-size:10px;
+  }
+  .tv-name-row { margin-top:14px; }
+  .tv-name-row h2 {
+    margin:0 0 4px;
+    color:#f4f4f6;
+    font-size:15px;
+  }
+  .tv-name-row p { color:#a5a5ae; }
+  .tv-symbol {
+    border:1px solid #3a3a44;
+    border-radius:12px;
+    background:#222226;
+    color:#8bbcff;
+  }
+  .divider { background:#303039; }
+  .info-row {
+    margin:0;
+    padding:9px 0;
+    border-bottom:1px solid #2b2b33;
+    font-size:11px;
+  }
+  .info-row:last-child { border-bottom:0; }
+  .info-row span { color:#a4a4ad; }
+  .info-row strong { color:#f0f0f3; }
+  .help-panel ol {
+    margin:11px 0;
+    color:#b4b4bd;
+    font-size:11px;
+    line-height:1.55;
+  }
+  .help-panel li { margin:7px 0; }
+  .help-panel strong, .small-note strong { color:#f0f0f3; }
+  .footer {
+    padding-top:11px;
+    border-top:1px solid #2d2d34;
+    color:#888892;
+  }
+  .toast {
+    border-color:#3a3a44;
+    background:#1c1c22;
+  }
+}
+
+/* Notebook/tablet landscape: keep the same visual language with tighter spacing. */
+@media (min-width:701px) and (max-width:1100px) {
+  .app-shell { padding:16px 20px 12px; }
+  .workspace {
+    grid-template-columns:minmax(190px,1fr) minmax(205px,250px) minmax(190px,1fr);
+    gap:14px;
+    padding:17px 0;
+  }
+  .panel { padding:16px; border-radius:17px; }
+  .panel h1 { font-size:20px; }
+  .panel h2 { font-size:15px; }
+  .panel-description, .small-note, .status-detail, .help-panel ol { font-size:11px; }
+  .remote-stage { padding:13px 8px 11px; }
+  .remote-wrap { height:min(64dvh,620px); }
+  .desktop-only .key-list { gap:7px 8px; }
+}
+
+/* Compact desktop viewport: avoid clipping on shorter notebook screens. */
+@media (min-width:701px) and (max-height:680px) {
+  .app-shell { padding:11px 22px 9px; }
+  .topbar { padding-bottom:10px; }
+  .workspace { padding:11px 0; gap:13px; }
+  .side-column { gap:11px; }
+  .panel { padding:14px; border-radius:16px; }
+  .panel h1 { margin:5px 0 7px; font-size:18px; }
+  .panel h2 { margin:6px 0 7px; font-size:14px; }
+  .panel-description { margin-bottom:12px; font-size:11px; }
+  .connection-row input, .primary-button { height:40px; min-height:40px; }
+  .connection-state { margin-top:10px; }
+  .status-detail { margin:5px 0 8px; font-size:10px; }
+  .small-note { margin-top:7px; font-size:10px; line-height:1.35; }
+  .desktop-only .key-list { margin-top:8px; gap:5px 8px; }
+  .desktop-only .key-list div { font-size:10px; }
+  kbd { min-width:25px; padding:4px 6px; }
+  .remote-stage { padding:10px 7px 8px; }
+  .remote-wrap { height:min(58dvh,500px); }
+  .remote-caption { margin-top:6px; font-size:9px; }
+  .tv-name-row { margin-top:9px; }
+  .divider { margin:11px 0; }
+  .info-row { padding:6px 0; font-size:10px; }
+  .help-panel ol { margin:7px 0; font-size:10px; line-height:1.4; }
+  .help-panel li { margin:4px 0; }
+  .footer { padding-top:7px; font-size:10px; }
+}
