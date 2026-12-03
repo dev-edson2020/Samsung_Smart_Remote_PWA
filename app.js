@@ -12,10 +12,9 @@ const ui = {
   ip: $("tvIp"), connect: $("connectButton"),
   badge: $("connectionBadge"), badgeLabel: $("connectionLabel"),
   state: $("connectionState"), status: $("statusText"), detail: $("statusDetail"),
-  cert: $("certificateLink"), layer: $("hotspotLayer"), caption: $("remoteCaption"),
+  layer: $("hotspotLayer"), caption: $("remoteCaption"),
   install: $("installButton"), toast: $("toast"), installDialog: $("installDialog"),
   firstConnectionDialog: $("firstConnectionDialog"),
-  openCertificatePage: $("openCertificatePage"),
   continueConnectionButton: $("continueConnectionButton")
 };
 
@@ -73,15 +72,27 @@ function validIPv4(value) {
 }
 function updateCertificateLink() {
   const ip = ui.ip.value.trim() || DEFAULT_TV_IP;
-  const certificateUrl = `https://${ip}:8002/api/v2/`;
-  ui.cert.href = certificateUrl;
-  ui.openCertificatePage.href = certificateUrl;
   const target = $("certificateTarget");
   if (target) target.textContent = `Acessar ${ip} (não seguro)`;
 }
 function showFirstConnectionGuide(ip) {
   ui.ip.value = ip;
   updateCertificateLink();
+
+  // Abre a página da TV dentro do próprio clique em CONECTAR.
+  // O usuário não precisa procurar nem tocar em um segundo botão.
+  let pageOpened = false;
+  try {
+    const certificateTab = window.open(`https://${ip}:8002/api/v2/`, "_blank");
+    pageOpened = Boolean(certificateTab);
+  } catch {}
+
+  const openStatus = $("guideOpenStatus");
+  if (openStatus) {
+    openStatus.textContent = pageOpened
+      ? "A página da TV foi aberta em outra aba do Chrome. Depois de liberar o acesso, volte para esta tela."
+      : "O navegador pode ter bloqueado a nova aba. Permita pop-ups para este aplicativo e toque em Conectar novamente.";
+  }
   if (!ui.firstConnectionDialog.open) ui.firstConnectionDialog.showModal();
 }
 function continueConnectionAfterGuide() {
@@ -329,7 +340,7 @@ function connectToTv() {
     setCertificatePending(ip);
     ui.connect.disabled = false;
     ui.connect.textContent = "CONTINUAR CONEXÃO";
-    setStatus("connecting", "Primeiro acesso à TV", "Siga os passos exibidos na tela. Depois volte e toque em JÁ LIBEREI O ACESSO — CONECTAR.");
+    setStatus("connecting", "Primeiro acesso à TV", "A página da TV será aberta automaticamente. Siga as instruções e depois volte para continuar.");
     showFirstConnectionGuide(ip);
     return;
   }
@@ -371,7 +382,7 @@ function connectToTv() {
       }
       setStatus("error", "Tempo de conexão esgotado", socketOpened
         ? "A TV não respondeu. Confira se ela está ligada e escolha Permitir se aparecer o pedido."
-        : "O certificado da TV ainda não foi confirmado. Toque em Conectar para abrir novamente a etapa de segurança.");
+        : "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais.");
       currentSocket.close();
     }
   }, 30000);
@@ -422,7 +433,7 @@ function connectToTv() {
         clearCertificatePending(ip);
         ui.connect.disabled = false;
         ui.connect.textContent = "CONECTAR";
-        setStatus("error", "Certificado ainda não autorizado", "Na primeira conexão, o Chrome precisa confiar no certificado da TV. Toque em Conectar para abrir essa etapa automaticamente.");
+        setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
       } else {
         setStatus("error", "Falha na conexão com a TV", "Confira se o celular e a TV estão na mesma rede Wi-Fi e tente novamente.");
       }
@@ -445,7 +456,7 @@ function connectToTv() {
     if (wasConnected) {
       setStatus("disconnected", "Conexão encerrada", "A TV encerrou a conexão. Toque em Conectar para voltar.");
     } else if (!socketOpened && event.code !== 1000) {
-      setStatus("error", "Certificado não confirmado", "Toque em Conectar para abrir automaticamente a página segura da TV e concluir a primeira etapa.");
+      setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
     } else if (event.code !== 1000) {
       setStatus("error", "Conexão encerrada", "Confira se os dois aparelhos estão na mesma rede Wi-Fi e tente novamente.");
     } else {
