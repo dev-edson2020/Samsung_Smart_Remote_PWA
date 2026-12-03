@@ -13,7 +13,10 @@ const ui = {
   badge: $("connectionBadge"), badgeLabel: $("connectionLabel"),
   state: $("connectionState"), status: $("statusText"), detail: $("statusDetail"),
   cert: $("certificateLink"), layer: $("hotspotLayer"), caption: $("remoteCaption"),
-  install: $("installButton"), toast: $("toast"), installDialog: $("installDialog")
+  install: $("installButton"), toast: $("toast"), installDialog: $("installDialog"),
+  firstConnectionDialog: $("firstConnectionDialog"),
+  openCertificatePage: $("openCertificatePage"),
+  continueConnectionButton: $("continueConnectionButton")
 };
 
 let socket = null, connected = false, connecting = false, denied = false;
@@ -22,6 +25,7 @@ let installedApps = [];
 let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
+let continueAfterCertificateGuide = false;
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
 function getToken(ip) {
@@ -69,7 +73,21 @@ function validIPv4(value) {
 }
 function updateCertificateLink() {
   const ip = ui.ip.value.trim() || DEFAULT_TV_IP;
-  ui.cert.href = `https://${ip}:8002/api/v2/`;
+  const certificateUrl = `https://${ip}:8002/api/v2/`;
+  ui.cert.href = certificateUrl;
+  ui.openCertificatePage.href = certificateUrl;
+  const target = $("certificateTarget");
+  if (target) target.textContent = `Acessar ${ip} (não seguro)`;
+}
+function showFirstConnectionGuide(ip) {
+  ui.ip.value = ip;
+  updateCertificateLink();
+  if (!ui.firstConnectionDialog.open) ui.firstConnectionDialog.showModal();
+}
+function continueConnectionAfterGuide() {
+  ui.firstConnectionDialog.close();
+  continueAfterCertificateGuide = true;
+  connectToTv();
 }
 
 function sendKey(key) {
@@ -303,39 +321,16 @@ function connectToTv() {
     return;
   }
 
-  // No primeiro acesso, abrir automaticamente a página HTTPS local da TV.
-  // O navegador exige que o usuário confirme manualmente o certificado.
-  if (!isCertificateReady(ip) && !isCertificatePending(ip)) {
+  // Na primeira conexão, mostrar instruções claras antes de abrir a página de segurança.
+  const skipCertificateGuide = continueAfterCertificateGuide;
+  continueAfterCertificateGuide = false;
+  if (!isCertificateReady(ip) && !skipCertificateGuide) {
     try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
-    updateCertificateLink();
     setCertificatePending(ip);
-
-    let openedCertificatePage = false;
-    try {
-      const certificateTab = window.open(ui.cert.href, "_blank");
-      if (certificateTab) {
-        certificateTab.opener = null;
-        openedCertificatePage = true;
-      }
-    } catch {}
-
-    if (!openedCertificatePage) {
-      try {
-        ui.cert.click();
-        openedCertificatePage = true;
-      } catch {}
-    }
-
     ui.connect.disabled = false;
-    ui.connect.textContent = "JÁ AUTORIZEI";
-    setStatus(
-      "connecting",
-      "Etapa 1 de 2: segurança da TV",
-      openedCertificatePage
-        ? "Abrimos a página segura da TV. Se o Chrome mostrar um aviso, toque em Avançado e depois em Acessar. Volte aqui e toque em JÁ AUTORIZEI."
-        : "Abra o link Preparar conexão segura da TV. No Chrome, toque em Avançado e depois em Acessar. Volte aqui e toque em JÁ AUTORIZEI."
-    );
-    showToast("Confirme o certificado da TV na aba aberta e volte ao aplicativo.");
+    ui.connect.textContent = "CONTINUAR CONEXÃO";
+    setStatus("connecting", "Primeiro acesso à TV", "Siga os passos exibidos na tela. Depois volte e toque em JÁ LIBEREI O ACESSO — CONECTAR.");
+    showFirstConnectionGuide(ip);
     return;
   }
 
@@ -545,7 +540,7 @@ function setupDigitalRemote() {
 
 function handleKeyboard(event) {
   const target = event.target;
-  if (event.ctrlKey || event.altKey || event.metaKey || (target && (target.isContentEditable || /^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(target.tagName))) || ui.installDialog.open) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || (target && (target.isContentEditable || /^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(target.tagName))) || ui.installDialog.open || ui.firstConnectionDialog.open) return;
   const keys = {
     ArrowUp:"KEY_UP", ArrowDown:"KEY_DOWN", ArrowLeft:"KEY_LEFT", ArrowRight:"KEY_RIGHT",
     Enter:"KEY_ENTER", Escape:"KEY_RETURN", Backspace:"KEY_RETURN", Home:"KEY_HOME",
@@ -598,13 +593,15 @@ function init() {
   updateCertificateLink();
   ui.ip.addEventListener("input", () => {
     updateCertificateLink();
-    ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "JÁ AUTORIZEI" : "CONECTAR";
+    ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "CONTINUAR CONEXÃO" : "CONECTAR";
   });
   if (isCertificatePending(ui.ip.value.trim())) {
-    ui.connect.textContent = "JÁ AUTORIZEI";
-    setStatus("connecting", "Etapa de segurança pendente", "Se já confirmou o certificado na outra aba, toque em JÁ AUTORIZEI para continuar.");
+    ui.connect.textContent = "CONTINUAR CONEXÃO";
+    setStatus("connecting", "Primeiro acesso à TV", "Toque em Conectar para ver novamente os passos de liberação.");
   }
   ui.connect.addEventListener("click", connectToTv);
+  $("closeFirstConnectionDialog").addEventListener("click", () => ui.firstConnectionDialog.close());
+  ui.continueConnectionButton.addEventListener("click", continueConnectionAfterGuide);
   ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
   document.addEventListener("keydown", handleKeyboard);
   buildHotspots();
