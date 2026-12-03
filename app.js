@@ -60,6 +60,12 @@ function showToast(message, duration = 3000) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => ui.toast.classList.remove("show"), duration);
 }
+function closeConnectionPanel() {
+  const column = $("connectionColumn");
+  const settingsButton = $("mobileSettings");
+  if (column) column.classList.remove("connection-open");
+  if (settingsButton) settingsButton.setAttribute("aria-expanded", "false");
+}
 function setStatus(state, label, detail) {
   clearTimeout(connectedFeedbackTimer);
   [ui.badge, ui.state, ui.detail].forEach(element => element.classList.remove("connection-feedback-hidden"));
@@ -70,10 +76,12 @@ function setStatus(state, label, detail) {
   ui.status.textContent = label;
   ui.detail.textContent = detail;
 
-  // O aviso de sucesso é temporário. A conexão WebSocket continua ativa.
+  // Exibe apenas um feedback de sucesso por 2 segundos e fecha os painéis auxiliares.
   if (state === "connected") {
     connectedFeedbackTimer = setTimeout(() => {
       [ui.badge, ui.state, ui.detail].forEach(element => element.classList.add("connection-feedback-hidden"));
+      if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
+      closeConnectionPanel();
     }, 2000);
   }
 }
@@ -418,7 +426,7 @@ function connectToTv() {
       ui.connect.textContent = "CONECTADO";
       setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
       ui.caption.textContent = "Toque ou clique nos botões do controle";
-      showToast("Conectado à Samsung TU8000.", 2000);
+      // O feedback de sucesso já é exibido no status único; evitar um segundo card/toast.
       try {
         socket.send(JSON.stringify({
           method: "ms.channel.emit",
