@@ -297,13 +297,17 @@ async function installApp() {
 }
 function setupInstall() {
   const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-  if (standalone) ui.install.hidden = true;
-  window.addEventListener("beforeinstallprompt", event => {
-    event.preventDefault();
-    deferredInstallPrompt = event;
-    ui.install.hidden = false;
-  });
+  // Do not advertise installation unless the browser explicitly says it is available.
+  ui.install.hidden = true;
+  if (!standalone) {
+    window.addEventListener("beforeinstallprompt", event => {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+      ui.install.hidden = false;
+    });
+  }
   window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
     ui.install.hidden = true;
     showToast("Samsung Smart Remote instalado.");
   });
