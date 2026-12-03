@@ -814,3 +814,116 @@
   .desktop-only .key-list div { font-size:9px; }
   .footer { padding-top:6px; }
 }
+
+
+/* GUIA DE PRIMEIRA CONEXÃO — instruções explícitas para qualquer usuário. */
+.connection-guide {
+  width:min(92vw,480px);
+  max-width:480px;
+  max-height:calc(100dvh - 28px);
+  overflow:hidden;
+}
+.connection-guide .dialog-content {
+  max-height:calc(100dvh - 28px);
+  overflow-y:auto;
+  padding:26px;
+}
+.connection-guide .dialog-content h2 {
+  margin:9px 0 8px;
+  font-size:22px;
+  line-height:1.2;
+}
+.guide-intro {
+  margin:0;
+  color:#b7c0ce;
+  font-size:13px;
+  line-height:1.5;
+}
+.guide-steps {
+  display:grid;
+  gap:15px;
+  margin:20px 0;
+  padding:0;
+  list-style:none;
+}
+.guide-steps li {
+  display:grid;
+  grid-template-columns:30px minmax(0,1fr);
+  align-items:start;
+  gap:11px;
+  margin:0;
+}
+.guide-step-number {
+  display:grid;
+  place-items:center;
+  width:28px;
+  height:28px;
+  border:1px solid #477eff;
+  border-radius:50%;
+  background:#1d63ff22;
+  color:#a9c7ff;
+  font-size:13px;
+  font-weight:800;
+}
+.guide-steps li strong {
+  display:block;
+  color:#f4f6fa;
+  font-size:13px;
+  line-height:1.35;
+}
+.guide-steps li p {
+  margin:4px 0 0;
+  color:#b2bbc9;
+  font-size:12px;
+  line-height:1.5;
+}
+.guide-steps li b { color:#fff; }
+.guide-open-button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:48px;
+  text-align:center;
+  text-decoration:none;
+}
+.guide-continue-button {
+  width:100%;
+  min-height:48px;
+  margin-top:10px;
+  padding:0 12px;
+  border:1px solid #4c82ff;
+  border-radius:10px;
+  background:#1d63ff;
+  color:#fff;
+  font-size:12px;
+  font-weight:800;
+  cursor:pointer;
+}
+.guide-continue-button:hover { background:#3474ff; }
+.guide-note {
+  margin:12px 0 0;
+  color:#9da8b8;
+  font-size:11px;
+  line-height:1.4;
+  text-align:center;
+}
+@media(max-width:700px) {
+  .connection-guide {
+    width:calc(100vw - 28px);
+    max-width:460px;
+    max-height:calc(100dvh - 24px);
+    margin:auto;
+    border-radius:17px;
+  }
+  .connection-guide .dialog-content {
+    max-height:calc(100dvh - 24px);
+    padding:23px 18px 18px;
+  }
+  .connection-guide .dialog-content h2 { font-size:21px; }
+  .guide-steps { gap:13px; margin:17px 0; }
+  .guide-steps li { grid-template-columns:27px minmax(0,1fr); gap:9px; }
+  .guide-step-number { width:26px; height:26px; }
+  .guide-steps li strong { font-size:12px; }
+  .guide-steps li p { font-size:11px; }
+  .guide-open-button,.guide-continue-button { min-height:46px; font-size:11px; }
+}
