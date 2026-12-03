@@ -1,9 +1,10 @@
 const APP_NAME = "Samsung Smart Remote";
 const DEFAULT_TV_IP = "192.168.1.4";
 const CROP = { x: 256, y: 12, width: 512, height: 1525 };
+// IDs atuais para TVs Samsung 2020+ e alternativas para firmwares anteriores.
 const APP_IDS = {
-  NETFLIX: "11101200001",
-  YOUTUBE: "111299001912"
+  NETFLIX: ["3201907018807", "11101200001"],
+  YOUTUBE: ["111299001912", "9Ur5IzDKqV.TizenYouTube"]
 };
 
 const $ = id => document.getElementById(id);
@@ -16,6 +17,8 @@ const ui = {
 };
 
 let socket = null, connected = false, connecting = false, denied = false;
+let appControlSocket = null, appControlPromise = null, appControlConnected = false;
+let installedApps = [];
 let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
@@ -66,28 +69,204 @@ function sendKey(key) {
     setStatus("error", "Falha ao enviar", "A conexão com a TV foi interrompida.");
   }
 }
-function launchApp(name) {
+function normalizeAppName(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase();
+}
+
+function findInstalledApp(name) {
+  const target = normalizeAppName(name);
+  return installedApps.find(app => normalizeAppName(app.name) === target)
+    || installedApps.find(app => normalizeAppName(app.name).includes(target))
+    || null;
+}
+
+function closeAppControlSocket() {
+  appControlConnected = false;
+  appControlPromise = null;
+  const current = appControlSocket;
+  appControlSocket = null;
+  if (current) {
+    try { current.close(); } catch {}
+  }
+}
+
+function ensureAppControlSocket(ip) {
+  if (appControlSocket && appControlConnected && appControlSocket.readyState === WebSocket.OPEN) {
+    return Promise.resolve(appControlSocket);
+  }
+  if (appControlPromise) return appControlPromise;
+
+  appControlPromise = new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutId = null;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      callback(value);
+    };
+
+    const params = new URLSearchParams();
+    params.set("name", btoa(APP_NAME));
+    const url = `wss://${ip}:8002/api/v2?${params.toString()}`;
+
+    let control;
+    try {
+      control = new WebSocket(url);
+      appControlSocket = control;
+    } catch (error) {
+      finish(reject, error);
+      return;
+    }
+
+    timeoutId = setTimeout(() => {
+      finish(reject, new Error("Tempo esgotado ao abrir o canal de aplicativos da TV."));
+    }, 8000);
+
+    control.addEventListener("message", event => {
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+
+      if (message.event === "ms.channel.connect") {
+        appControlConnected = true;
+        finish(resolve, control);
+      } else if (message.event === "ms.channel.unauthorized") {
+        finish(reject, new Error("A TV recusou o canal de aplicativos."));
+      }
+    });
+
+    control.addEventListener("error", () => {
+      finish(reject, new Error("Não foi possível abrir o canal de aplicativos da TV."));
+    });
+
+    control.addEventListener("close", () => {
+      if (appControlSocket === control) {
+        appControlSocket = null;
+        appControlConnected = false;
+      }
+      finish(reject, new Error("O canal de aplicativos da TV foi encerrado."));
+    });
+  }).finally(() => {
+    appControlPromise = null;
+  });
+
+  return appControlPromise;
+}
+
+function sendAppControlLaunch(control, appId) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timeoutId = null;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      control.removeEventListener("message", onMessage);
+      callback(value);
+    };
+
+    const onMessage = event => {
+      let response;
+      try { response = JSON.parse(event.data); } catch { return; }
+      if (String(response.id || "") !== String(appId)) return;
+
+      if (response.error) {
+        const error = new Error(response.error.message || "A TV não aceitou o comando de abertura.");
+        error.code = response.error.code;
+        finish(reject, error);
+      } else if (Object.prototype.hasOwnProperty.call(response, "result")) {
+        finish(resolve, response);
+      }
+    };
+
+    control.addEventListener("message", onMessage);
+    timeoutId = setTimeout(() => finish(resolve, { sent: true }), 2500);
+
+    try {
+      control.send(JSON.stringify({
+        id: appId,
+        method: "ms.application.start",
+        params: { id: appId }
+      }));
+    } catch (error) {
+      finish(reject, error);
+    }
+  });
+}
+
+function sendRemoteAppLaunch(appId, name) {
+  if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
+    showToast("A conexão com a TV foi interrompida. Conecte novamente.");
+    return false;
+  }
+
+  const payload = {
+    method: "ms.channel.emit",
+    params: {
+      event: "ed.apps.launch",
+      to: "host",
+      data: { appId, action_type: "NATIVE_LAUNCH" }
+    }
+  };
+
+  try {
+    socket.send(JSON.stringify(payload));
+    ui.caption.textContent = `Comando enviado para abrir ${name}.`;
+    showToast(`Comando enviado para abrir ${name}.`);
+    return true;
+  } catch {
+    setStatus("error", "Falha ao abrir aplicativo", "Não foi possível enviar o comando à TV.");
+    return false;
+  }
+}
+
+async function launchApp(name) {
   if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
     showToast("Conecte-se à TV antes de abrir aplicativos.");
     return;
   }
-  const appId = APP_IDS[name];
-  if (!appId) return;
-  const payload = {
-    method: "ms.channel.emit",
-    params: {
-      event: "ed.apps.launch", to: "host",
-      data: { appId, action_type: "DEEP_LINK" }
-    }
-  };
-  try {
-    socket.send(JSON.stringify(payload));
-    ui.caption.textContent = `Abrindo ${name}...`;
-  } catch {
-    setStatus("error", "Falha ao abrir", "Não foi possível enviar o comando à TV.");
-  }
-}
 
+  const detectedApp = findInstalledApp(name);
+  const candidates = detectedApp?.appId
+    ? [String(detectedApp.appId)]
+    : (APP_IDS[name] || []);
+  if (!candidates.length) {
+    showToast(`Não encontrei o identificador de ${name}.`);
+    return;
+  }
+
+  const appType = Number(detectedApp?.app_type ?? 2);
+  const ip = ui.ip.value.trim();
+  ui.caption.textContent = `Solicitando abertura de ${name}...`;
+
+  // App type 2 usa o canal padrão de aplicativos (ms.application.start).
+  if (appType === 2) {
+    for (const appId of candidates) {
+      try {
+        const control = await ensureAppControlSocket(ip);
+        await sendAppControlLaunch(control, appId);
+        ui.caption.textContent = `Comando enviado para abrir ${name}.`;
+        showToast(`Comando enviado para abrir ${name}.`);
+        return;
+      } catch (error) {
+        console.warn(`Falha no método padrão para ${name} (${appId}).`, error);
+        if (Number(error.code) === 404) continue;
+        if (sendRemoteAppLaunch(appId, name)) return;
+      }
+    }
+  }
+
+  // Compatibilidade com aplicativos/firmwares que exigem o canal remoto.
+  for (const appId of candidates) {
+    if (sendRemoteAppLaunch(appId, name)) return;
+  }
+
+  showToast(`Não foi possível enviar o comando para abrir ${name}.`);
+}
 function connectToTv() {
   if (connecting || connected) return;
   const ip = ui.ip.value.trim();
@@ -106,6 +285,8 @@ function connectToTv() {
   }
 
   try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
+  closeAppControlSocket();
+  installedApps = [];
   updateCertificateLink();
   clearTimeout(reconnectTimer);
   denied = false;
@@ -156,6 +337,15 @@ function connectToTv() {
       setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
       ui.caption.textContent = "Toque ou clique nos botões do controle";
       showToast("Conectado à Samsung TU8000.");
+      try {
+        socket.send(JSON.stringify({
+          method: "ms.channel.emit",
+          params: { event: "ed.installedApp.get", to: "host" }
+        }));
+      } catch {}
+    } else if (eventName === "ed.installedApp.get") {
+      const list = Array.isArray(data.data) ? data.data : [];
+      if (list.length) installedApps = list;
     } else if (eventName === "ms.channel.unauthorized") {
       clearTimeout(connectionTimeout);
       denied = true;
@@ -176,6 +366,8 @@ function connectToTv() {
     const wasConnected = connected;
     connected = false;
     connecting = false;
+    closeAppControlSocket();
+    installedApps = [];
     ui.connect.disabled = false;
     ui.connect.textContent = "CONECTAR";
     if (denied) return;
