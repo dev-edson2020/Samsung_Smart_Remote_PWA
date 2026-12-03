@@ -1,8 +1,8 @@
-const CACHE_NAME = "samsung-smart-remote-v20";
+const CACHE_NAME = "samsung-smart-remote-v21";
 const ASSETS = [
   "./", "./index.html", "./styles.css?v=16", "./app.js", "./manifest.webmanifest",
-  "./assets/remote-control.png", "./icons/icon-192.png?v=20", "./icons/icon-512.png?v=20",
-  "./icons/icon-maskable-512.png?v=20"
+  "./assets/remote-control.png", "./icons/icon-192.png?v=21", "./icons/icon-512.png?v=21",
+  "./icons/icon-maskable-512.png?v=21"
 ];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -13,6 +13,20 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  if (new URL(request.url).pathname.endsWith("/manifest.webmanifest")) {
+    event.respondWith(fetch(request).then(async response => {
+      if (response.ok) {
+        try {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        } catch (error) {
+          console.warn("N?o foi poss?vel atualizar o manifesto em cache.", error);
+        }
+      }
+      return response;
+    }).catch(() => caches.match(request)));
+    return;
+  }
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).then(response => {
       if (response.ok) {
