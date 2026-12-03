@@ -11,7 +11,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="48x48" href="./icons/favicon-48.png">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=14">
+<link rel="stylesheet" href="./styles.css?v=15">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
@@ -61,6 +61,9 @@
 
 
 <section class="digital-remote" style="display:none" aria-label="Controle remoto digital">
+  <button class="digital-btn power desktop-power" type="button" aria-label="Ligar / desligar" title="Ligar / desligar" data-key="KEY_POWER">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 5.8a8 8 0 1 0 11.4 0"/></svg>
+  </button>
   <div class="direction-pad" aria-label="Navega&#231;&#227;o"><button class="digital-btn dir-up" type="button" aria-label="Navegar para cima" data-key="KEY_UP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <button class="digital-btn dir-left" type="button" aria-label="Navegar para esquerda" data-key="KEY_LEFT" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
 <button class="digital-btn dir-ok" type="button" aria-label="OK / Confirmar" data-key="KEY_ENTER"><span>OK</span></button>
