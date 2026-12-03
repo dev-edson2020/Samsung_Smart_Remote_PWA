@@ -24,6 +24,7 @@ let installedApps = [];
 let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
+let connectedFeedbackTimer = null;
 let continueAfterCertificateGuide = false;
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
@@ -53,18 +54,28 @@ function markCertificateReady(ip) {
   try { localStorage.setItem(certificateReadyKey(ip), "1"); } catch {}
   clearCertificatePending(ip);
 }
-function showToast(message) {
+function showToast(message, duration = 3000) {
   ui.toast.textContent = message;
   ui.toast.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ui.toast.classList.remove("show"), 3000);
+  toastTimer = setTimeout(() => ui.toast.classList.remove("show"), duration);
 }
 function setStatus(state, label, detail) {
+  clearTimeout(connectedFeedbackTimer);
+  [ui.badge, ui.state, ui.detail].forEach(element => element.classList.remove("connection-feedback-hidden"));
+
   ui.badge.dataset.state = state;
   ui.state.dataset.state = state;
   ui.badgeLabel.textContent = label.toUpperCase();
   ui.status.textContent = label;
   ui.detail.textContent = detail;
+
+  // O aviso de sucesso é temporário. A conexão WebSocket continua ativa.
+  if (state === "connected") {
+    connectedFeedbackTimer = setTimeout(() => {
+      [ui.badge, ui.state, ui.detail].forEach(element => element.classList.add("connection-feedback-hidden"));
+    }, 2000);
+  }
 }
 function validIPv4(value) {
   const p = value.split(".");
@@ -407,7 +418,7 @@ function connectToTv() {
       ui.connect.textContent = "CONECTADO";
       setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
       ui.caption.textContent = "Toque ou clique nos botões do controle";
-      showToast("Conectado à Samsung TU8000.");
+      showToast("Conectado à Samsung TU8000.", 2000);
       try {
         socket.send(JSON.stringify({
           method: "ms.channel.emit",
