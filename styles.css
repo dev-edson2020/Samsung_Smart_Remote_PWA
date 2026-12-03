@@ -19,3 +19,25 @@
 @media(max-width:760px){.app-shell{padding:max(10px,env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom))}.topbar{min-height:54px;padding-bottom:10px;gap:8px}.brand-icon{width:35px;height:35px;border-radius:10px}.brand-copy strong{font-size:13px}.brand-copy small{font-size:8px}.top-actions{gap:9px}.connection-indicator{font-size:8px;gap:6px}.install-button{padding:8px 10px;font-size:10px}.workspace{display:flex;flex-direction:column;gap:12px;padding-top:12px}.connection-column{order:1;width:100%}.remote-stage{order:2;width:100%}.info-column{order:3;width:100%}.panel{padding:13px;border-radius:13px}.connection-panel{padding:13px}.panel h1{font-size:16px;margin:4px 0 5px}.panel-description{margin-bottom:11px;font-size:10px}.field-label{margin-bottom:5px}.connection-row input{height:39px;font-size:13px}.primary-button{min-height:39px;padding-inline:12px}.connection-state{margin-top:10px}.status-detail{min-height:0;margin:6px 0 9px}.small-note{margin-top:8px}.remote-wrap{width:min(78vw,320px);height:auto}.remote-caption{margin-top:5px}.desktop-only{display:none}.info-column{gap:10px}.footer{flex-direction:column;align-items:center;text-align:center;gap:5px}}
 @media(max-width:360px){.brand-copy strong{font-size:11px}.connection-indicator{letter-spacing:0}.remote-wrap{width:min(82vw,300px)}.connection-row{gap:5px}.primary-button{padding-inline:9px;font-size:9px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+
+/* Compact viewport-sized controls on phones. Desktop styles above remain unchanged. */
+@media (max-width:600px){
+  html,body{height:100%;overflow:hidden}
+  body{min-height:0;height:100dvh}
+  .app-shell{height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding:max(4px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+  .topbar{flex:none;min-height:38px;padding:0 0 4px}
+  .brand-icon{width:30px;height:30px}
+  .workspace{flex:1;min-height:0;gap:4px;padding:4px 0 0}
+  .connection-column{flex:none;gap:0}
+  .connection-panel{padding:6px 8px}
+  .connection-panel .panel-heading,.connection-panel h1,.connection-panel .panel-description,.connection-panel .field-label,.connection-panel .connection-state,.connection-panel .small-note{display:none}
+  .connection-row input,.connection-row .primary-button{height:36px;min-height:36px}
+  .connection-row input{font-size:16px}
+  .connection-panel .status-detail{display:none}
+  .connection-panel .connection-state[data-state=error] + .status-detail{display:block;margin:4px 0;line-height:1.25}
+  .connection-panel .certificate-link{margin-top:4px;padding:3px 6px;font-size:10px}
+  .remote-stage{flex:1;min-height:0;width:100%;padding:0;justify-content:center}
+  .remote-wrap{flex:none;width:auto;height:min(100%,calc((100vw - 24px) * 1524 / 510));max-width:100%;aspect-ratio:510/1524}
+  .remote-wrap img{width:100%;height:100%}
+  .remote-caption,.info-column,.footer{display:none}
+}
