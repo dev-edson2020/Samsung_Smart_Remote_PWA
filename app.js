@@ -248,6 +248,31 @@ function buildHotspots() {
   addHotspot("Navegar para baixo","key","KEY_DOWN",420,736,604,845,{repeat:true});
 }
 
+function setupDigitalRemote() {
+  document.querySelectorAll(".digital-btn").forEach(button => {
+    const run = () => button.dataset.app ? launchApp(button.dataset.app) : sendKey(button.dataset.key);
+    button.addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      try { button.setPointerCapture(event.pointerId); } catch {}
+      run();
+      if (button.dataset.repeat) {
+        stopHold();
+        holdTimeout = setTimeout(() => { holdInterval = setInterval(run, 145); }, 380);
+      }
+    });
+    ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"].forEach(type => button.addEventListener(type, stopHold));
+    button.addEventListener("click", event => { if (event.detail === 0) run(); });
+  });
+  const toggle = $("mobileSettings");
+  toggle.addEventListener("click", () => {
+    const open = toggle.getAttribute("aria-expanded") !== "true";
+    toggle.setAttribute("aria-expanded", String(open));
+    $("connectionColumn").classList.toggle("connection-open", open);
+    if (open) ui.ip.focus();
+  });
+}
+
 function handleKeyboard(event) {
   const target = event.target;
   if (event.ctrlKey || event.altKey || event.metaKey || (target && (target.isContentEditable || /^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(target.tagName))) || ui.installDialog.open) return;
@@ -302,6 +327,7 @@ function init() {
   ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
   document.addEventListener("keydown", handleKeyboard);
   buildHotspots();
+  setupDigitalRemote();
   setupInstall();
   registerServiceWorker();
   window.addEventListener("offline", () => showToast("Sem internet. O controle abre, mas precisa da rede local para falar com a TV."));
