@@ -146,8 +146,9 @@ test('Power sends a single off command, shows Desligando, then wakes and reconne
   assert.deepEqual(s.sent.filter(x => x.method === 'ms.remote.control').map(x => x.params.DataOfCmd), ['KEY_POWER']);
   s.close();
   assert.equal(t.status(), 'TV em espera');
+  assert.equal(t.node('connectCta').hidden, true);
   t.button.click();
-  assert.ok(t.opened());
+  assert.equal(t.opened(), false);
   t.power();
   assert.equal(t.wakes, 1);
   assert.equal(t.status(), 'Ligando a TV');
@@ -399,4 +400,21 @@ test('the mobile status is concise without losing the full connection detail', (
   t.power(); t.advance(700);
   assert.equal(t.node('connectionLabel').textContent, 'LIGANDO TV');
   assert.equal(t.status(), 'Aguardando a TV ligar');
+});
+
+
+test('Connect is hidden only while standby is intentional and returns when Power fails', () => {
+  const t = setup({wakeResult: 'missing_mac'});
+  const active = t.paired();
+  t.power();
+  assert.equal(t.node('connectCta').hidden, true);
+  t.advance(4500); // Same outcome even when the TV has not closed the WebSocket.
+  assert.equal(t.status(), 'TV em espera');
+  assert.equal(t.node('connectCta').hidden, true);
+  assert.notEqual(active.readyState, 1);
+  t.power();
+  assert.equal(t.status(), 'Não foi possível enviar o sinal');
+  assert.equal(t.node('connectCta').hidden, false);
+  t.button.click();
+  assert.equal(t.opened(), true);
 });

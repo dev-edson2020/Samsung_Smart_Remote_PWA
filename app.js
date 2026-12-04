@@ -267,8 +267,9 @@ function setStatus(state, label, detail) {
   ui.status.textContent = label;
   ui.detail.textContent = detail;
 
+  // Standby is intentional: Power wakes the paired TV without opening setup.
   $("connectCta").hidden = connected || state === "connected"
-    || powerState === "waking" || powerState === "turningOff";
+    || powerState === "waking" || powerState === "turningOff" || powerState === "off";
 
   const connectionColumn = $("connectionColumn");
   if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
