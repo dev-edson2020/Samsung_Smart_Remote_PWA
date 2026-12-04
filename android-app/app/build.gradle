@@ -1,0 +1,32 @@
+plugins {
+    id "com.android.application"
+}
+android {
+    namespace "com.edson.samsungremote"
+    compileSdk 36
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        applicationId "com.edson.samsungremote"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation "androidx.webkit:webkit:1.13.0"
+    testImplementation "junit:junit:4.13.2"
+}
+tasks.register("syncWebAssets", Copy) {
+    from(rootProject.projectDir.parentFile) {
+        include "index.html", "app.js", "styles.css", "manifest.webmanifest", "sw.js"
+        include "assets/**"
+        include "icons/**"
+    }
+    into(layout.projectDirectory.dir("src/main/assets/public"))
+}
+tasks.named("preBuild").configure { dependsOn("syncWebAssets") }

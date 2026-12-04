@@ -26,6 +26,7 @@ let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
 let connectedFeedbackTimer = null;
 let continueAfterCertificateGuide = false;
+let powerActionPending = false;
 const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
@@ -140,19 +141,22 @@ function showFirstConnectionGuide(ip) {
   ui.ip.value = ip;
   updateCertificateLink();
 
-  // Abre a página da TV dentro do próprio clique em CONECTAR.
-  // O usuário não precisa procurar nem tocar em um segundo botão.
-  let pageOpened = false;
-  try {
-    const certificateTab = window.open(`https://${ip}:8002/api/v2/`, "_blank");
-    pageOpened = Boolean(certificateTab);
-  } catch {}
-
   const openStatus = $("guideOpenStatus");
-  if (openStatus) {
-    openStatus.textContent = pageOpened
-      ? "A página da TV foi aberta em outra aba do Chrome. Depois de liberar o acesso, volte para esta tela."
-      : "O navegador pode ter bloqueado a nova aba. Permita pop-ups para este aplicativo e toque em Conectar novamente.";
+  if (window.SamsungRemoteNative) {
+    if (openStatus) {
+      openStatus.textContent = "O Android solicitará a confiança no certificado local da TV uma única vez. Depois, confirme Permitir na tela da televisão.";
+    }
+  } else {
+    let pageOpened = false;
+    try {
+      const certificateTab = window.open(`https://${ip}:8002/api/v2/`, "_blank");
+      pageOpened = Boolean(certificateTab);
+    } catch {}
+    if (openStatus) {
+      openStatus.textContent = pageOpened
+        ? "A página da TV foi aberta em outra aba do Chrome. Depois de liberar o acesso, volte para esta tela."
+        : "O navegador pode ter bloqueado a nova aba. Permita pop-ups para este aplicativo e toque em Conectar novamente.";
+    }
   }
   if (!ui.firstConnectionDialog.open) ui.firstConnectionDialog.showModal();
 }
@@ -163,18 +167,67 @@ function continueConnectionAfterGuide() {
 }
 
 function sendKey(key) {
+  if (key === "KEY_POWER" && powerActionPending) {
+    showToast("Aguarde a televisão concluir a operação.");
+    return;
+  }
+
+  if (key === "KEY_POWER" && (!connected || !socket || socket.readyState !== WebSocket.OPEN)) {
+    const nativeBridge = window.SamsungRemoteNative;
+    if (!nativeBridge || typeof nativeBridge.wakeTv !== "function") {
+      showToast("Para ligar a TV pelo controle, use a versão Android do Samsung Smart Remote.");
+      return;
+    }
+
+    const ip = ui.ip.value.trim();
+    try {
+      nativeBridge.setTvIp(ip);
+      const result = nativeBridge.wakeTv(ip);
+      if (result === "sent") {
+        powerActionPending = true;
+        setStatus("connecting", "Ligando a TV", "Sinal de despertar enviado. Aguardando a televisão voltar à rede...");
+        showToast("Sinal enviado. Aguardando a TV ligar.", 5000);
+        clearReconnectTimer();
+        reconnectAttempts = 0;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          if (!connected && !connecting) connectToTv({ automatic: true });
+        }, 2500);
+      } else if (result === "missing_mac") {
+        showToast("Conecte à TV uma vez enquanto ela estiver ligada. O aplicativo precisa salvar o MAC Wi-Fi para poder acordá-la.");
+      } else if (result === "ip_mismatch") {
+        showToast("O IP da TV mudou. Conecte à televisão novamente para atualizar os dados salvos.");
+      } else if (result === "invalid_ip") {
+        showToast("Informe um endereço IP válido para a televisão.");
+      } else {
+        showToast("Não foi possível enviar o sinal para ligar a TV. Verifique a rede Wi-Fi.");
+      }
+    } catch {
+      showToast("Não foi possível acessar a função de ligar a TV neste aparelho.");
+    }
+    return;
+  }
+
   if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
     showToast("Conecte-se à TV antes de usar o controle.");
     return;
   }
+
+  if (key === "KEY_POWER") powerActionPending = true;
   const payload = {
     method: "ms.remote.control",
     params: { Cmd: "Click", DataOfCmd: key, Option: "false", TypeOfRemote: "SendRemoteKey" }
   };
   try {
     socket.send(JSON.stringify(payload));
-    ui.caption.textContent = `Comando enviado: ${key.replace("KEY_", "")}`;
+    ui.caption.textContent = key === "KEY_POWER"
+      ? "Comando para desligar enviado"
+      : `Comando enviado: ${key.replace("KEY_", "")}`;
+    if (key === "KEY_POWER") {
+      setStatus("disconnected", "Desligando TV", "Aguardando a televisão entrar em modo de espera...");
+    }
   } catch {
+    powerActionPending = false;
     setStatus("error", "Falha ao enviar", "A conexão com a TV foi interrompida.");
   }
 }
@@ -389,6 +442,9 @@ function connectToTv(options = {}) {
     ui.ip.focus();
     return;
   }
+  if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.setTvIp === "function") {
+    window.SamsungRemoteNative.setTvIp(ip);
+  }
   if (!window.isSecureContext && location.hostname !== "localhost") {
     setStatus("error", "HTTPS necessário", "Abra o aplicativo por um endereço HTTPS para acessar a TV na rede local.");
     return;
@@ -484,6 +540,10 @@ function connectToTv(options = {}) {
       reconnectAttempts = 0;
       if (data.token) saveToken(ip, String(data.token));
       markAuthorized(ip);
+      powerActionPending = false;
+      if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.rememberTv === "function") {
+        window.SamsungRemoteNative.rememberTv(ip);
+      }
       connected = true;
       connecting = false;
       denied = false;
@@ -530,6 +590,7 @@ function connectToTv(options = {}) {
     const wasConnected = connected;
     connected = false;
     connecting = false;
+    powerActionPending = false;
     closeAppControlSocket();
     installedApps = [];
     ui.connect.disabled = false;
@@ -697,6 +758,9 @@ function registerServiceWorker() {
 function init() {
   try { ui.ip.value = localStorage.getItem("samsung-smart-remote-tv-ip") || DEFAULT_TV_IP; }
   catch { ui.ip.value = DEFAULT_TV_IP; }
+  if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.setTvIp === "function") {
+    window.SamsungRemoteNative.setTvIp(ui.ip.value.trim());
+  }
   updateCertificateLink();
   ui.ip.addEventListener("input", () => {
     clearReconnectTimer();
