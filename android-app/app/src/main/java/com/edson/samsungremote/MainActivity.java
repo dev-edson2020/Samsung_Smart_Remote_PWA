@@ -13,6 +13,7 @@ import android.net.http.SslError;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
 import android.net.http.SslCertificate;
+// A Samsung TV usa certificado autoassinado no endpoint WSS local.
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
