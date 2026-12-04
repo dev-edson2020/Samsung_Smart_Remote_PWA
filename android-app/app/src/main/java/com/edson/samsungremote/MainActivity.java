@@ -429,8 +429,9 @@ public class MainActivity extends Activity {
             try {
                 Network wifiNetwork = getWifiNetwork();
                 if (wifiNetwork == null) return "wifi_unavailable";
-                WakeOnLan.send(mac, ip, getDirectedBroadcastAddress(wifiNetwork), wifiNetwork);
-                return "sent";
+                int sent = WakeOnLan.send(mac, ip, getDirectedBroadcastAddress(wifiNetwork), wifiNetwork);
+                if (sent == (WakeOnLan.STANDARD_SENT | WakeOnLan.SAMSUNG_SENT)) return "sent_both";
+                return (sent & WakeOnLan.SAMSUNG_SENT) != 0 ? "sent_samsung" : "sent_standard";
             } catch (Exception error) {
                 Log.e(TAG, "Falha ao enviar pacote Wake-on-LAN.", error);
                 return "error";

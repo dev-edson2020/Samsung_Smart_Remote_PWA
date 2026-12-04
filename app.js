@@ -36,6 +36,7 @@ let wakeRetryTimer = null;
 let wakeAttempts = 0;
 let wakeIpPowerSent = false;
 let wakeTrace = null;
+let standbyLink = null, wakeReuseTimer = null;
 let wakeProbeTarget = null, wakeProbeTimer = null, wakeProbeSeq = 0, wakeProbeRequest = 0;
 const WAKE_RETRY_INTERVAL_MS = 3500;
 const MAX_WAKE_ATTEMPTS = 4;
@@ -43,6 +44,7 @@ const WAKE_SEQUENCE_TIMEOUT_MS = 120000;
 const WAKE_HANDSHAKE_TIMEOUT_MS = 25000;
 const WAKE_REPORT_KEY = "samsung-smart-remote-last-wake-report";
 const WAKE_FIRST_CONNECT_DELAY_MS = 700;
+const WAKE_REUSE_GRACE_MS = 12000;
 const WAKE_ON_CONFIRM_DELAY_MS = 1500;
 const POWER_PRESS_PREVIEW_MS = 90;
 const POWER_PRESS_EFFECT_MS = 250;
@@ -331,6 +333,8 @@ function continueConnectionAfterGuide() {
 }
 
 function clearWakePowerProbe() {
+  clearTimeout(wakeReuseTimer);
+  wakeReuseTimer = null;
   clearTimeout(wakeProbeTimer);
   wakeProbeTimer = null;
   wakeProbeTarget = null;
@@ -402,12 +406,15 @@ function finishPowerOff() {
   }
 
   const previousSocket = socket;
-  socket = null;
+  // Shallow standby may keep the already authorized channel alive.
+  const retain = Boolean(standbyLink?.socket === previousSocket && previousSocket?.readyState === WebSocket.OPEN);
+  socket = retain ? previousSocket : null;
+  if (!retain) standbyLink = null;
   connected = false;
   connecting = false;
   closeAppControlSocket();
   installedApps = [];
-  if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+  if (!retain && previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
     try { previousSocket.close(); } catch {}
   }
 
@@ -478,10 +485,13 @@ function startWakeSequence() {
   }
 
   const previousSocket = socket;
-  socket = null;
+  const reused = Boolean(powerState === "off" && standbyLink?.ip === ip
+    && standbyLink.socket === previousSocket && previousSocket?.readyState === WebSocket.OPEN);
+  standbyLink = null;
+  socket = reused ? previousSocket : null;
   connected = false;
-  connecting = false;
-  if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+  connecting = reused;
+  if (!reused && previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
     try { previousSocket.close(); } catch {}
   }
   closeAppControlSocket();
@@ -490,7 +500,7 @@ function startWakeSequence() {
   powerState = "waking";
   wakeAttempts = 0;
   wakeIpPowerSent = false;
-  wakeTrace = { sent: 0, rejections: 0, authenticated: false, sawStandby: false, sawOn: false, sentIpPowerOn: false };
+  wakeTrace = { sent: 0, samsungSent: 0, rejections: 0, authenticated: false, sawStandby: false, sawOn: false, sentIpPowerOn: false, reused };
   reconnectAttempts = 0;
   ui.connect.disabled = true;
   ui.connect.textContent = "LIGANDO...";
@@ -499,7 +509,10 @@ function startWakeSequence() {
   const noConnectionConfirmed = () => {
     const report = [
       `Sinal de rede: ${wakeTrace.sent}/${wakeAttempts} envios.`,
-      wakeTrace.authenticated ? "A TV aceitou a conexão." : "A TV não confirmou a conexão.",
+      `Sinal Samsung por Wi-Fi: ${wakeTrace.samsungSent}/${wakeAttempts} envios.`,
+      wakeTrace.authenticated ? "A TV aceitou uma nova conexão."
+        : wakeTrace.reused ? "A conexão anterior foi reutilizada, sem confirmação de uma nova."
+          : "A TV não confirmou a conexão.",
       wakeTrace.rejections ? "A autorização foi recusada durante a tentativa." : "",
       wakeTrace.sawOn ? "A TV informou que ligou, mas não confirmou." :
         (wakeTrace.sawStandby ? "A TV informou modo de espera." : ""),
@@ -525,8 +538,11 @@ function startWakeSequence() {
       result = nativeBridge.wakeTv(ip);
     } catch {}
 
-    if (result === "sent") wakeTrace.sent += 1;
-    if (result !== "sent" && wakeTrace.sent === 0) {
+    const samsungSent = result === "sent_samsung" || result === "sent_both";
+    const anySent = samsungSent || result === "sent_standard" || result === "sent";
+    if (samsungSent) wakeTrace.samsungSent += 1;
+    if (anySent) wakeTrace.sent += 1;
+    if (!anySent && wakeTrace.sent === 0 && !reused) {
       const messages = {
         missing_mac: "Conecte à TV uma vez enquanto ela estiver ligada para salvar o MAC Wi-Fi.",
         ip_mismatch: "O IP da TV mudou. Conecte novamente para atualizar os dados.",
@@ -542,8 +558,23 @@ function startWakeSequence() {
     }
   };
 
+  if (reused) {
+    const link = { ip, socket: previousSocket };
+    wakeProbeTarget = link;
+    // A stale control channel must not block a fresh connection.
+    wakeReuseTimer = setTimeout(() => {
+      if (!stillCheckingWake(link)) return;
+      clearWakePowerProbe();
+      socket = null;
+      connecting = false;
+      try { previousSocket.close(); } catch {}
+      connectToTv({ automatic: true });
+    }, WAKE_REUSE_GRACE_MS);
+    readWakePower(link);
+  }
+
   sendWakeBurst();
-  if (powerState !== "waking") return;
+  if (powerState !== "waking" || reused) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     if (powerState === "waking" && !connected && !connecting) {
@@ -582,6 +613,9 @@ function sendKey(key) {
       setPowerActionPending(6500);
     }
     socket.send(JSON.stringify(payload));
+    if (key === "KEY_POWER" && powerState === "turningOff") {
+      standbyLink = { ip: ui.ip.value.trim(), socket };
+    }
     ui.caption.textContent = key === "KEY_POWER"
       ? "Comando para desligar enviado"
       : `Comando enviado: ${key.replace("KEY_", "")}`;
@@ -593,6 +627,7 @@ function sendKey(key) {
   } catch {
     if (key === "KEY_POWER") {
       powerState = "idle";
+      standbyLink = null;
       clearPowerOffTimer();
       clearPowerActionPending();
     }
@@ -944,7 +979,7 @@ function connectToTv(options = {}) {
         : "Se a TV pedir acesso, selecione Permitir.");
   });
   socket.addEventListener("message", event => {
-    if (currentSocket !== socket) return;
+    if (currentSocket !== socket || powerState === "off" || powerState === "turningOff") return;
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     const eventName = message.event || "";
@@ -991,7 +1026,7 @@ function connectToTv(options = {}) {
     }
   });
   socket.addEventListener("error", () => {
-    if (currentSocket !== socket) return;
+    if (currentSocket !== socket || powerState === "off" || powerState === "turningOff") return;
     if (!connected && !denied) {
       if (powerState === "waking") {
         setStatus("connecting", "Aguardando a TV ligar", "O sinal foi enviado. Aguardando a televisão voltar à rede...");
@@ -1012,6 +1047,7 @@ function connectToTv(options = {}) {
   socket.addEventListener("close", event => {
     if (currentSocket !== socket) return;
     clearTimeout(connectionTimeout);
+    if (standbyLink?.socket === currentSocket) standbyLink = null;
     if (wakeProbeTarget?.socket === currentSocket) clearWakePowerProbe();
     const wasConnected = connected;
     connected = false;

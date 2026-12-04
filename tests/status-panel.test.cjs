@@ -411,7 +411,8 @@ test('Connect is hidden only while standby is intentional and returns when Power
   t.advance(4500); // Same outcome even when the TV has not closed the WebSocket.
   assert.equal(t.status(), 'TV em espera');
   assert.equal(t.node('connectCta').hidden, true);
-  assert.notEqual(active.readyState, 1);
+  assert.equal(active.readyState, 1);
+  active.close(); // Deep standby: the TV closes the authorized connection.
   t.power();
   assert.equal(t.status(), 'Não foi possível enviar o sinal');
   assert.equal(t.node('connectCta').hidden, false);
@@ -436,4 +437,47 @@ test('the last Power failure remains visible after a new connection status and a
   const afterRestart = setup({local});
   assert.equal(afterRestart.node('lastWakeReport').hidden, false);
   assert.equal(afterRestart.node('lastWakeReportText').textContent, report);
+});
+
+
+test('warm standby keeps the authorized session without opening another pairing socket', () => {
+  const t = setup({initialPower:null});
+  const session = t.paired();
+  t.power(); t.advance(4500);
+  assert.equal(t.status(), 'TV em espera');
+  assert.equal(t.node('connectCta').hidden, true);
+  session.pair();
+  assert.equal(t.status(), 'TV em espera');
+  t.power(); t.reportPower('standby');
+  const keys = session.sent.filter(m => m.method === 'ms.remote.control').map(m => m.params.DataOfCmd);
+  assert.deepEqual(keys, ['KEY_POWER', 'KEY_POWERON']);
+  t.advance(3000); t.reportPower('on'); t.advance(1500); t.reportPower('on');
+  assert.equal(t.status(), 'Conectado à TV');
+  t.advance(15000);
+  assert.equal(t.sockets.length, 1);
+});
+
+test('a stale warm-standby socket gives way to a new session without dropping the saved token', () => {
+  const t = setup({initialPower: null});
+  const stale = t.paired();
+  t.power(); t.advance(4500);
+  t.power(); t.advance(12000);
+  const fresh = t.sockets.at(-1);
+  assert.notEqual(fresh, stale);
+  assert.match(fresh.url, /[?&]token=789/);
+  assert.equal(stale.readyState, 3);
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  fresh.open(); fresh.pair(); t.reportPower('on'); t.advance(1500); t.reportPower('on');
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+
+test('wake keeps going when Samsung Wi-Fi reports sending and preserves per-route diagnostics', () => {
+  const t = setup({wakeResult:['sent_both','sent_samsung','sent_standard','error']});
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(120000);
+  const report = t.node('lastWakeReportText').textContent;
+  assert.match(report, /Sinal de rede: 3\/4 envios/);
+  assert.match(report, /Sinal Samsung por Wi-Fi: 2\/4 envios/);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
 });
