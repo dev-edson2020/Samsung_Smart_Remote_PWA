@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - android-product
+  pull_request:
+    branches:
+      - main
     paths:
       - "app.js"
       - "index.html"
