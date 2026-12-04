@@ -68,7 +68,7 @@ function setup({wakeResult = 'sent'} = {}) {
     connect: () => ctx.connectToTv(),
     power: () => ctx.sendKey('KEY_POWER'),
     back: () => ctx.dismissConnectionUi(),
-    paired() { ctx.connectToTv(); const s = sockets.at(-1); s.open(); s.pair(); return s; }
+    paired(token = '789') { ctx.connectToTv(); const s = sockets.at(-1); s.open(); s.pair(token); return s; }
   };
 }
 test('manual connection shows Conectando, then closes the setup at exactly one second', () => {
@@ -154,15 +154,55 @@ test('failed wake keeps the existing notification and does not schedule a reconn
   t.advance(30000);
   assert.equal(t.sockets.length, 0);
 });
-test('wake socket failure still respects the overall timeout', () => {
+test('Power keeps retrying past the former 30 second cutoff and reconnects once the TV wakes', () => {
   const t = setup();
-  t.paired().close();
-  t.power();
-  t.advance(2500);
-  t.sockets.at(-1).close();
-  t.advance(27500);
-  assert.equal(t.status(), 'TV não respondeu');
+  const original = t.paired();
+  t.power(); original.close(); t.power();
+  t.advance(45000);
+  assert.match(t.status(), /Aguardando a TV ligar/);
+  assert.equal(t.node('connectCta').hidden, true);
   assert.equal(t.opened(), false);
+  assert.equal(t.wakes, 4);
+  while (t.sockets.at(-1).readyState >= 2) t.advance(1000);
+  const late = t.sockets.at(-1);
+  assert.match(late.url, /[?&]token=789/);
+  late.open(); t.advance(12000); late.pair();
+  assert.equal(t.status(), 'Conectado à TV');
+  t.advance(120000);
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('an explicit wake retries even if the previously paired TV did not issue a token', () => {
+  const t = setup();
+  const original = t.paired('');
+  t.power(); original.close(); t.power();
+  t.advance(2500);
+  const first = t.sockets.at(-1);
+  first.close();
+  t.advance(1500);
+  assert.notEqual(t.sockets.at(-1), first);
+  t.sockets.at(-1).open();
+  assert.equal(t.status(), 'Aguardando autorização');
+  t.advance(12000);
+  t.sockets.at(-1).pair();
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('an unanswered wake has a clear, non-final message before regular reconnection resumes', () => {
+  const t = setup();
+  const original = t.paired();
+  t.power(); original.close(); t.power();
+  t.advance(119999);
+  assert.match(t.status(), /Aguardando a TV ligar/);
+  t.advance(1);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  assert.equal(t.node('connectCta').hidden, false);
+  assert.equal(t.opened(), false);
+  t.advance(30000);
+  assert.equal(t.status(), 'Conectando');
+  t.sockets.at(-1).open();
+  t.sockets.at(-1).pair();
+  assert.equal(t.status(), 'Conectado à TV');
 });
 
 test('TV permission instruction appears only while pairing without a saved token', () => {

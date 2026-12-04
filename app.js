@@ -36,7 +36,8 @@ let wakeRetryTimer = null;
 let wakeAttempts = 0;
 const WAKE_RETRY_INTERVAL_MS = 3500;
 const MAX_WAKE_ATTEMPTS = 4;
-const WAKE_SEQUENCE_TIMEOUT_MS = 30000;
+const WAKE_SEQUENCE_TIMEOUT_MS = 120000;
+const WAKE_HANDSHAKE_TIMEOUT_MS = 25000;
 
 function setPowerActionPending(durationMs, onTimeout = null) {
   powerActionPending = true;
@@ -143,8 +144,14 @@ function clearReconnectTimer() {
 function canAutoReconnect(ip) {
   return validIPv4(ip) && isCertificateReady(ip) && hasSavedAuthorization(ip) && !denied;
 }
+function canRetryConnection(ip) {
+  if (canAutoReconnect(ip)) return true;
+  // Only retry without a token for a known TV after an explicit Android Power action.
+  return powerState === "waking" && Boolean(window.SamsungRemoteNative)
+    && validIPv4(ip) && isCertificateReady(ip) && !denied;
+}
 function scheduleReconnect(ip, reason = "A TV não está disponível.") {
-  if (!canAutoReconnect(ip) || powerState === "off" || powerState === "turningOff") return;
+  if (!canRetryConnection(ip) || powerState === "off" || powerState === "turningOff") return;
   clearReconnectTimer();
 
   const delays = powerState === "waking" ? WAKE_RECONNECT_DELAYS_MS : RECONNECT_DELAYS_MS;
@@ -152,7 +159,7 @@ function scheduleReconnect(ip, reason = "A TV não está disponível.") {
   reconnectAttempts = Math.min(reconnectAttempts + 1, delays.length - 1);
   const waking = powerState === "waking";
   setStatus(waking ? "connecting" : "disconnected",
-    waking ? "Ligando a TV" : "Reconexão automática",
+    waking ? "Aguardando a TV ligar" : "Reconexão automática",
     waking
       ? "A televisão ainda está iniciando. Nova tentativa automática em instantes."
       : `${reason} Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`);
@@ -162,7 +169,7 @@ function scheduleReconnect(ip, reason = "A TV não está disponível.") {
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     if (document.visibilityState !== "visible" || navigator.onLine === false) return;
-    if (!connected && !connecting && canAutoReconnect(ip) && powerState !== "off" && powerState !== "turningOff") {
+    if (!connected && !connecting && canRetryConnection(ip) && powerState !== "off" && powerState !== "turningOff") {
       connectToTv({ automatic: true });
     }
   }, delay);
@@ -170,7 +177,7 @@ function scheduleReconnect(ip, reason = "A TV não está disponível.") {
 function tryAutoReconnect() {
   const ip = ui.ip.value.trim();
   if (powerState === "off" || powerState === "turningOff") return;
-  if (!canAutoReconnect(ip) || connected || connecting) return;
+  if (!canRetryConnection(ip) || connected || connecting) return;
   clearReconnectTimer();
   connectToTv({ automatic: true });
 }
@@ -220,7 +227,8 @@ function setStatus(state, label, detail) {
   ui.status.textContent = label;
   ui.detail.textContent = detail;
 
-  $("connectCta").hidden = connected || state === "connected";
+  $("connectCta").hidden = connected || state === "connected"
+    || powerState === "waking" || powerState === "turningOff";
 
   const connectionColumn = $("connectionColumn");
   if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
@@ -368,11 +376,26 @@ function startWakeSequence() {
   ui.connect.textContent = "LIGANDO...";
   setStatus("connecting", "Ligando a TV", "Enviando o sinal de despertar...");
 
-  setPowerActionPending(WAKE_SEQUENCE_TIMEOUT_MS, () => {
+  const noConnectionConfirmed = () => {
     failWakeSequence(
-      "TV não respondeu",
-      "Não foi possível despertar a televisão. Verifique se 'Ligar com dispositivo móvel' está ativado e se o celular está na mesma rede Wi-Fi."
+      "Ligação da TV não confirmada",
+      "Se a TV já ligou, toque em Conectar à TV para tentar novamente."
     );
+    if (canAutoReconnect(ip)) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (document.visibilityState === "visible" && navigator.onLine !== false
+            && ui.ip.value.trim() === ip) tryAutoReconnect();
+      }, RECONNECT_DELAYS_MS.at(-1));
+    }
+  };
+  setPowerActionPending(WAKE_SEQUENCE_TIMEOUT_MS, () => {
+    // Don't cut off a permission prompt or handshake that has just opened.
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      setPowerActionPending(WAKE_HANDSHAKE_TIMEOUT_MS, noConnectionConfirmed);
+      return;
+    }
+    noConnectionConfirmed();
   });
 
   const sendWakeBurst = () => {
@@ -706,7 +729,8 @@ function connectToTv(options = {}) {
   connecting = true;
   ui.connect.disabled = true;
   ui.connect.textContent = "CONECTANDO...";
-  setStatus("connecting", "Conectando", "Aguardando a resposta da televisão...");
+  setStatus("connecting", powerState === "waking" ? "Aguardando a TV ligar" : "Conectando",
+    "Aguardando a resposta da televisão...");
 
   const params = new URLSearchParams();
   params.set("name", btoa(APP_NAME));
@@ -731,7 +755,7 @@ function connectToTv(options = {}) {
   }
 
   const currentSocket = socket;
-  connectionTimeout = setTimeout(() => {
+  const onConnectionTimeout = () => {
     if (currentSocket === socket && !connected) {
       const previouslyAuthorized = hasSavedAuthorization(ip);
       const certificateReady = isCertificateReady(ip);
@@ -751,11 +775,17 @@ function connectToTv(options = {}) {
       }
       currentSocket.close();
     }
-  }, automatic && powerState === "waking" ? 8000 : automatic ? 12000 : 30000);
+  };
+  connectionTimeout = setTimeout(onConnectionTimeout,
+    automatic && powerState === "waking" ? 8000 : automatic ? 12000 : 30000);
   socket.addEventListener("open", () => {
     if (currentSocket !== socket) return;
     socketOpened = true;
     markCertificateReady(ip);
+    if (powerState === "waking") {
+      clearTimeout(connectionTimeout);
+      connectionTimeout = setTimeout(onConnectionTimeout, WAKE_HANDSHAKE_TIMEOUT_MS);
+    }
     const authorized = hasSavedAuthorization(ip);
     setStatus("connecting",
       authorized ? (powerState === "waking" ? "Aguardando a TV ligar" : "Conectando à TV") : "Aguardando autorização",
