@@ -195,8 +195,6 @@ function closeConnectionPanel() {
   if (column) column.classList.remove("connection-open", "connection-confirming");
   if (settingsButton) {
     settingsButton.setAttribute("aria-expanded", "false");
-    settingsButton.setAttribute("aria-label", "Configurações de conexão");
-    settingsButton.title = "Configurações de conexão";
   }
   ui.ip.blur();
 }
@@ -221,6 +219,8 @@ function setStatus(state, label, detail) {
   ui.badgeLabel.textContent = label.toUpperCase();
   ui.status.textContent = label;
   ui.detail.textContent = detail;
+
+  $("connectCta").hidden = connected || state === "connected";
 
   const connectionColumn = $("connectionColumn");
   if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
@@ -970,9 +970,12 @@ function setupDigitalRemote() {
   });
   const toggle = $("mobileSettings");
   toggle.addEventListener("click", () => {
-    if (powerState === "turningOff" || powerState === "waking") return;
-    const isConnected = ui.badge.dataset.state === "connected";
-    if (!isConnected && isConnectionPanelOpen()) {
+    if (connected || $("connectCta").hidden || powerState === "turningOff" || powerState === "waking") return;
+    if (window.matchMedia("(min-width: 701px)").matches) {
+      ui.ip.focus({ preventScroll: true });
+      return;
+    }
+    if (isConnectionPanelOpen()) {
       closeConnectionPanel();
       return;
     }
@@ -981,18 +984,10 @@ function setupDigitalRemote() {
     connectionColumn.classList.remove("connection-confirming");
     connectionColumn.classList.add("connection-open");
     toggle.setAttribute("aria-expanded", "true");
-    const label = isConnected ? "Status da conexão" : "Fechar configurações de conexão";
-    toggle.setAttribute("aria-label", label);
-    toggle.title = label;
     ui.ip.blur();
 
     ui.state.classList.remove("connection-feedback-hidden");
-    if (isConnected) {
-      ui.detail.classList.add("connection-feedback-hidden");
-      scheduleConnectionPanelClose();
-    } else {
-      ui.detail.classList.remove("connection-feedback-hidden");
-    }
+    ui.detail.classList.remove("connection-feedback-hidden");
   });
 }
 
@@ -1066,6 +1061,18 @@ function init() {
   }
   ui.connect.addEventListener("click", () => connectToTv());
   $("closeFirstConnectionDialog").addEventListener("click", () => ui.firstConnectionDialog.close());
+  $("connectionScrim").addEventListener("click", closeConnectionPanel);
+  ui.firstConnectionDialog.addEventListener("click", event => {
+    if (event.target !== ui.firstConnectionDialog) return;
+    const box = ui.firstConnectionDialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right
+        || event.clientY < box.top || event.clientY > box.bottom) window.dismissConnectionUi();
+  });
+  document.addEventListener("click", event => {
+    if (!isConnectionPanelOpen() || ui.firstConnectionDialog.open) return;
+    if ($("connectionColumn").contains(event.target) || $("mobileSettings").contains(event.target)) return;
+    closeConnectionPanel();
+  });
   ui.continueConnectionButton.addEventListener("click", continueConnectionAfterGuide);
   ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
   document.addEventListener("keydown", handleKeyboard);

@@ -718,49 +718,6 @@
 }
 
 
-/* DESKTOP POWER BUTTON v15 — botão Power no canto superior esquerdo do controle.
-   Exclusivo para desktop; o botão Power do cabeçalho mobile permanece intacto. */
-.desktop-power { display:none; }
-@media (min-width:701px) {
-  .digital-remote { position:relative; }
-  .digital-remote .desktop-power {
-    display:grid;
-    place-items:center;
-    position:absolute;
-    top:14px;
-    left:14px;
-    z-index:5;
-    width:44px;
-    height:44px;
-    padding:0;
-    border:1px solid #65333e;
-    border-radius:50%;
-    background:linear-gradient(145deg,#302126,#1d191d);
-    color:#ef5967;
-    box-shadow:0 4px 12px #0008,0 0 10px #e5393520;
-  }
-  .digital-remote .desktop-power svg {
-    width:21px;
-    height:21px;
-    fill:none;
-    stroke:currentColor;
-    stroke-width:1.9;
-    stroke-linecap:round;
-    stroke-linejoin:round;
-  }
-  .digital-remote .desktop-power:hover {
-    border-color:#8b3d49;
-    background:linear-gradient(145deg,#3a252b,#241b20);
-    color:#ff6674;
-  }
-  .digital-remote .desktop-power:active { transform:scale(.95); }
-  .digital-remote .desktop-power:focus-visible {
-    outline:2px solid #1d63ff;
-    outline-offset:3px;
-  }
-}
-
-
 /* DESKTOP NO-SCROLL AND COPYRIGHT v16.
    Ajusta somente desktop; o layout mobile aprovado permanece intacto. */
 @media (min-width:701px) {
@@ -965,4 +922,44 @@
   .connection-column.connection-confirming .connection-panel .connection-state {
     display:flex; grid-column:1/-1; margin:10px 0 0;
   }
+}
+
+/* The primary connection action sits on the same axis as the OK pad. */
+.topbar .mobile-power { order:4; }
+.connect-cta-row { display:flex; justify-content:center; width:100%; flex:none; }
+.connect-cta-row[hidden], .connection-scrim { display:none; }
+.connect-cta {
+  position:relative; isolation:isolate;
+  display:inline-flex; justify-content:center; align-items:center; gap:6px;
+  min-height:44px; padding:0 12px; border:0; background:none; cursor:pointer;
+  font:inherit; font-size:12px; font-weight:650; color:#d3e1ff;
+}
+.connect-cta::before {
+  content:""; position:absolute; top:50%; left:0; right:0; height:30px;
+  transform:translateY(-50%); z-index:-1; pointer-events:none;
+  border-radius:999px; background:#233a62;
+}
+.connect-cta:hover::before, .connect-cta[aria-expanded=true]::before { background:#2c4978; }
+.connect-cta:active::before { background:#34568e; }
+.connect-cta:focus-visible { outline:2px solid #9bbaff; outline-offset:3px; }
+.connect-cta svg {
+  width:15px; height:15px; flex:none; fill:none; stroke:currentColor;
+  stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round;
+}
+@media (min-width:701px) {
+  .connect-cta { min-height:32px; }
+}
+@media (max-width:700px) {
+  .workspace .connection-column.connection-open ~ .connection-scrim {
+    display:block; position:absolute; inset:0; z-index:9; background:transparent;
+    touch-action:none;
+  }
+}
+
+@media (max-width:380px) {
+  .topbar .brand-copy { min-width:0; }
+  .topbar .brand-mobile { overflow:hidden; text-overflow:ellipsis; }
+  .topbar .top-actions { flex:none; gap:5px; }
+  .topbar .install-button { width:34px; padding:0; font-size:0; }
+  .topbar .install-button::before { content:"↓"; font-size:16px; }
 }

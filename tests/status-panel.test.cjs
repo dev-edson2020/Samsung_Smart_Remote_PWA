@@ -46,6 +46,7 @@ function setup({wakeResult = 'sent'} = {}) {
     clearTimeout(id) { timers.delete(id); }
   });
   ctx.window = ctx;
+  ctx.matchMedia = () => ({ matches: false });
   ctx.isSecureContext = true;
   ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return wakeResult; } };
   vm.runInContext(source.replace(/\ninit\(\);\s*$/, '') + '\nsetupDigitalRemote();', ctx);
@@ -85,20 +86,21 @@ test('manual connection shows Conectando, then closes the setup at exactly one s
   assert.equal(t.opened(), false);
   assert.equal(t.button.getAttribute('aria-expanded'), 'false');
 });
-test('settings opens a status-only panel for one second; old timers and duplicate pairing do not close it early', () => {
+test('Conectar only disappears after TV confirmation and returns when the TV disconnects', () => {
   const t = setup();
   t.button.click();
-  const s = t.paired();
-  t.advance(600);
+  t.connect();
+  const action = t.node('connectCta');
+  assert.equal(action.hidden, false);
+  const s = t.sockets[0]; s.open();
+  assert.equal(action.hidden, false);
+  s.pair(); s.pair();
+  assert.equal(action.hidden, true);
+  t.advance(1000);
   t.button.click();
-  assert.ok(t.opened());
-  assert.equal(t.confirm(), false);
-  assert.equal(t.status(), 'Conectado à TV');
-  s.pair();
-  t.advance(999);
-  assert.ok(t.opened());
-  t.advance(1);
   assert.equal(t.opened(), false);
+  s.close();
+  assert.equal(action.hidden, false);
 });
 test('disconnected configuration does not time out; Android back consumes it once', () => {
   const t = setup();
@@ -109,15 +111,14 @@ test('disconnected configuration does not time out; Android back consumes it onc
   assert.equal(t.opened(), false);
   assert.equal(t.back(), false);
 });
-test('back also cancels timed connection feedback without leaving a stale timer', () => {
+test('Android back cancels timed connection feedback without leaving a stale timer', () => {
   const t = setup();
-  t.paired(); t.button.click();
+  t.button.click(); const s = t.paired();
   assert.equal(t.back(), true);
   assert.equal(t.opened(), false);
-  t.advance(500); t.button.click(); t.advance(500);
-  assert.ok(t.opened());
+  t.advance(500); s.close(); t.button.click();
   t.advance(500);
-  assert.equal(t.opened(), false);
+  assert.ok(t.opened());
 });
 test('Power sends a single off command, shows Desligando, then wakes and reconnects without opening settings', () => {
   const t = setup();
