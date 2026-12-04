@@ -5,8 +5,8 @@ const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
 assert.match(source, /\ninit\(\);\s*$/);
 
-function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map()} = {}) {
-  const nodes = new Map(), timers = new Map(), sockets = [], local = new Map();
+function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map()} = {}) {
+  const nodes = new Map(), timers = new Map(), sockets = [];
   let timerId = 0, now = 0, wakes = 0;
   const powerRequests = [];
 
@@ -61,7 +61,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
       if (initialPower) ctx.receiveTvPowerState(id, initialPower);
     }
   };
-  vm.runInContext(source.replace(/\ninit\(\);\s*$/, '') + '\nsetupDigitalRemote();', ctx);
+  vm.runInContext(source.replace(/\ninit\(\);\s*$/, '') + '\nrestoreWakeReport(); setupDigitalRemote();', ctx);
   const button = node('mobileSettings'), panel = node('connectionColumn');
   const advance = ms => {
     const end = now + ms;
@@ -309,7 +309,7 @@ test('authorization rejection cannot terminate a Power wake or flood permission 
   assert.equal(t.status(), 'Aguardando a TV ligar');
   t.advance(106000);
   assert.equal(t.status(), 'Ligação da TV não confirmada');
-  assert.match(t.node('statusDetail').textContent, /autorização foi recusada/);
+  assert.match(t.node('lastWakeReportText').textContent, /autorização foi recusada/);
 });
 
 test('a failed later send cannot discard an in-progress attempt after an earlier send', () => {
@@ -417,4 +417,23 @@ test('Connect is hidden only while standby is intentional and returns when Power
   assert.equal(t.node('connectCta').hidden, false);
   t.button.click();
   assert.equal(t.opened(), true);
+});
+
+
+test('the last Power failure remains visible after a new connection status and app restart', () => {
+  const local = new Map();
+  const t = setup({local});
+  assert.equal(t.node('lastWakeReport').hidden, true);
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(120000);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  const report = t.node('lastWakeReportText').textContent;
+  assert.equal(t.node('lastWakeReport').hidden, false);
+  assert.match(report, /Sinal de rede: 4\/4 envios/);
+  t.connect();
+  assert.equal(t.node('statusDetail').textContent, 'Aguardando a resposta da televisão...');
+  assert.equal(t.node('lastWakeReportText').textContent, report);
+  const afterRestart = setup({local});
+  assert.equal(afterRestart.node('lastWakeReport').hidden, false);
+  assert.equal(afterRestart.node('lastWakeReportText').textContent, report);
 });

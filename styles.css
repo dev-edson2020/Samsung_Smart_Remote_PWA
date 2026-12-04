@@ -989,3 +989,18 @@
   .topbar .mobile-power .digital-btn.power { transition:none; }
   .topbar .mobile-power .digital-btn.power:is(:active, .power-pressed) { transform:none; }
 }
+
+.connection-panel .wake-report {
+  grid-column:1/-1;
+  margin:8px 0 0;
+  padding:10px 11px;
+  border:1px solid #3e5269;
+  border-radius:9px;
+  color:#d9e4f3;
+  background:#172434;
+  font-size:12px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.connection-panel .wake-report p { margin:4px 0 0; }
+.connection-column.tv-connected .wake-report { display:none; }

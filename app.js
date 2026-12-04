@@ -41,6 +41,7 @@ const WAKE_RETRY_INTERVAL_MS = 3500;
 const MAX_WAKE_ATTEMPTS = 4;
 const WAKE_SEQUENCE_TIMEOUT_MS = 120000;
 const WAKE_HANDSHAKE_TIMEOUT_MS = 25000;
+const WAKE_REPORT_KEY = "samsung-smart-remote-last-wake-report";
 const WAKE_FIRST_CONNECT_DELAY_MS = 700;
 const WAKE_ON_CONFIRM_DELAY_MS = 1500;
 const POWER_PRESS_PREVIEW_MS = 90;
@@ -415,6 +416,21 @@ function finishPowerOff() {
   setStatus("disconnected", "TV em espera", "Toque em Power para ligar novamente.");
 }
 
+function renderWakeReport(report) {
+  $("lastWakeReport").hidden = !report;
+  $("lastWakeReportText").textContent = report;
+}
+function restoreWakeReport() {
+  let report = "";
+  try { report = (localStorage.getItem(WAKE_REPORT_KEY) || "").slice(0, 500); } catch {}
+  renderWakeReport(report);
+}
+function rememberWakeReport(label, detail) {
+  const report = [label, detail].filter(Boolean).join(". ").slice(0, 500);
+  try { localStorage.setItem(WAKE_REPORT_KEY, report); } catch {}
+  renderWakeReport(report);
+}
+
 function failWakeSequence(label, detail) {
   if (powerState !== "waking") return;
   clearWakePowerProbe();
@@ -436,7 +452,8 @@ function failWakeSequence(label, detail) {
   }
   ui.connect.disabled = false;
   ui.connect.textContent = "TENTAR NOVAMENTE";
-  setStatus("error", label, detail);
+  rememberWakeReport(label, detail);
+  setStatus("error", label, "Veja abaixo o diagnóstico da última tentativa de ligar.");
 }
 
 function startWakeSequence() {
@@ -1209,6 +1226,7 @@ function registerServiceWorker() {
   }
 }
 function init() {
+  restoreWakeReport();
   try { ui.ip.value = localStorage.getItem("samsung-smart-remote-tv-ip") || DEFAULT_TV_IP; }
   catch { ui.ip.value = DEFAULT_TV_IP; }
   if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.setTvIp === "function") {

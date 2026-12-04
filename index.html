@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=20">
 <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=21">
 <link rel="apple-touch-icon" href="./icons/icon-192.png?v=20">
-<link rel="stylesheet" href="./styles.css?v=24">
+<link rel="stylesheet" href="./styles.css?v=25">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
@@ -44,6 +44,10 @@
   </div>
   <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
   <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
+  <div id="lastWakeReport" class="wake-report" hidden>
+    <strong>Última falha ao ligar</strong>
+    <p id="lastWakeReportText"></p>
+  </div>
 
 </section>
 <section class="panel desktop-only">
@@ -138,6 +142,6 @@
     <button class="guide-continue-button" id="continueConnectionButton" type="button">Continuar</button>
   </div>
 </dialog>
-<script src="./app.js?v=41" defer></script>
+<script src="./app.js?v=42" defer></script>
 </body>
 </html>
