@@ -134,12 +134,16 @@ function setStatus(state, label, detail) {
   ui.status.textContent = label;
   ui.detail.textContent = detail;
 
-  // Exibe apenas um feedback de sucesso por 2 segundos e fecha os painéis auxiliares.
+  const connectionColumn = $("connectionColumn");
+  if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
+
   if (state === "connected") {
+    // Fecha o teclado e mantém o status disponível no painel de conexão.
+    ui.ip.blur();
     connectedFeedbackTimer = setTimeout(() => {
-      [ui.badge, ui.state, ui.detail].forEach(element => element.classList.add("connection-feedback-hidden"));
+      ui.badge.classList.add("connection-feedback-hidden");
+      ui.detail.classList.add("connection-feedback-hidden");
       if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
-      closeConnectionPanel();
     }, 2000);
   }
 }
