@@ -353,8 +353,18 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        WebView active = webView;
+        if (active == null) {
+            super.onBackPressed();
+            return;
+        }
+        active.evaluateJavascript(
+                "typeof window.dismissConnectionUi === 'function' && window.dismissConnectionUi()",
+                handled -> {
+                    if (webView != active || isFinishing() || isDestroyed() || "true".equals(handled)) return;
+                    if (active.canGoBack()) active.goBack();
+                    else super.onBackPressed();
+                });
     }
 
     @Override

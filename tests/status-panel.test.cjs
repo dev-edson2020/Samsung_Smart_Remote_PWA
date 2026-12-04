@@ -3,17 +3,21 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
-assert.ok(/\ninit\(\);\s*$/.test(source));
-function setup() {
-  const nodes = new Map(), timers = new Map();
-  let timerId = 0;
+assert.match(source, /\ninit\(\);\s*$/);
+
+function setup({wakeResult = 'sent'} = {}) {
+  const nodes = new Map(), timers = new Map(), sockets = [], local = new Map();
+  let timerId = 0, now = 0, wakes = 0;
+
   function node(id) {
     if (!nodes.has(id)) {
       const attrs = new Map(), classes = new Set(), events = new Map();
       nodes.set(id, {
-        dataset: {}, open: false,
-        classList: { add: x => classes.add(x), remove: x => classes.delete(x),
-          contains: x => classes.has(x), toggle: (x, on) => on ? classes.add(x) : classes.delete(x) },
+        dataset: {}, value: '192.168.1.4', open: false,
+        classList: { add: (...xs) => xs.forEach(x => classes.add(x)),
+          remove: (...xs) => xs.forEach(x => classes.delete(x)),
+          contains: x => classes.has(x),
+          toggle: (x, on) => on ? classes.add(x) : classes.delete(x) },
         getAttribute: x => attrs.get(x), setAttribute: (x, v) => attrs.set(x,v),
         addEventListener: (x, fn) => events.set(x, fn), click: () => events.get('click')(),
         blur() {}, close() { this.open = false; }
@@ -21,44 +25,141 @@ function setup() {
     }
     return nodes.get(id);
   }
+
+  class Socket {
+    static OPEN = 1;
+    static CLOSING = 2;
+    constructor(url) { this.url = url; this.readyState = 0; this.sent = []; this.events = new Map(); sockets.push(this); }
+    addEventListener(type, fn) { this.events.set(type, fn); }
+    emit(type, event = {}) { this.events.get(type)?.(event); }
+    open() { this.readyState = 1; this.emit('open'); }
+    close() { if (this.readyState >= 2) return; this.readyState = 3; this.emit('close'); }
+    send(message) { this.sent.push(JSON.parse(message)); }
+    pair(token = '789') { this.emit('message', {data: JSON.stringify({event: 'ms.channel.connect', data: {token}})}); }
+  }
+
   const ctx = vm.createContext({
-    document: { getElementById: node, querySelectorAll: () => [] },
-    setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; },
+    document: { getElementById: node, querySelectorAll: () => [], visibilityState: 'visible' },
+    navigator: {onLine: true}, WebSocket: Socket, URLSearchParams, btoa, console,
+    localStorage: {getItem: k => local.get(k), setItem: (k,v) => local.set(k,v), removeItem: k => local.delete(k)},
+    setTimeout(fn, delay) { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
     clearTimeout(id) { timers.delete(id); }
   });
+  ctx.window = ctx;
+  ctx.isSecureContext = true;
+  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return wakeResult; } };
   vm.runInContext(source.replace(/\ninit\(\);\s*$/, '') + '\nsetupDigitalRemote();', ctx);
   const button = node('mobileSettings'), panel = node('connectionColumn');
-  const connect = () => vm.runInContext('connected = true; setStatus("connected", "Conectado", "Pronto");', ctx);
-  return { button, panel, connect, node, advance() { for (const [id, entry] of timers) {
-    if (entry.delay <= 1600) { timers.delete(id); entry.fn(); }
-  } } };
+  const advance = ms => {
+    const end = now + ms;
+    for (;;) {
+      const next = [...timers.entries()].filter(([,t]) => t.at <= end).sort((a,b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      timers.delete(next[0]); now = next[1].at; next[1].fn();
+    }
+    now = end;
+  };
+
+  return { button, panel, advance, node, sockets, get wakes() { return wakes; },
+    opened: () => panel.classList.contains('connection-open'),
+    status: () => node('statusText').textContent,
+    confirm: () => panel.classList.contains('connection-confirming'),
+    connect: () => ctx.connectToTv(),
+    power: () => ctx.sendKey('KEY_POWER'),
+    back: () => ctx.dismissConnectionUi(),
+    paired() { ctx.connectToTv(); const s = sockets.at(-1); s.open(); s.pair(); return s; }
+  };
 }
-test('status opened immediately after connection stays open past feedback timeout and closes on second tap', () => {
-  const { button, panel, connect, advance } = setup();
-  connect();
-  button.click();
-  assert.equal(button.getAttribute('aria-expanded'), 'true');
-  advance();
-  assert.equal(button.getAttribute('aria-expanded'), 'true');
-  assert.ok(panel.classList.contains('connection-open'));
-  button.click();
-  assert.equal(button.getAttribute('aria-expanded'), 'false');
-  assert.ok(!panel.classList.contains('connection-open'));
+test('manual connection shows Conectando, then closes the setup at exactly one second', () => {
+  const t = setup();
+  t.button.click();
+  t.connect();
+  assert.equal(t.status(), 'Conectando');
+  const s = t.sockets[0]; s.open(); s.pair();
+  assert.equal(t.status(), 'Conectado à TV');
+  assert.ok(t.confirm());
+  assert.equal(t.node('tvIp').readOnly, true);
+  t.advance(999);
+  assert.ok(t.opened());
+  t.advance(1);
+  assert.equal(t.opened(), false);
+  assert.equal(t.button.getAttribute('aria-expanded'), 'false');
 });
-test('successful initial connection closes setup without waiting', () => {
-  const { button, panel, connect, node } = setup();
-  node('firstConnectionDialog').open = true;
-  button.click();
-  connect();
-  assert.equal(button.getAttribute('aria-expanded'), 'false');
-  assert.ok(!panel.classList.contains('connection-open'));
-  assert.equal(node('firstConnectionDialog').open, false);
+test('settings opens a status-only panel for one second; old timers and duplicate pairing do not close it early', () => {
+  const t = setup();
+  t.button.click();
+  const s = t.paired();
+  t.advance(600);
+  t.button.click();
+  assert.ok(t.opened());
+  assert.equal(t.confirm(), false);
+  assert.equal(t.status(), 'Conectado à TV');
+  s.pair();
+  t.advance(999);
+  assert.ok(t.opened());
+  t.advance(1);
+  assert.equal(t.opened(), false);
 });
-test('a duplicate success notification does not close the open status panel', () => {
-  const { button, connect, advance } = setup();
-  connect();
-  button.click();
-  connect();
-  advance();
-  assert.equal(button.getAttribute('aria-expanded'), 'true');
+test('disconnected configuration does not time out; Android back consumes it once', () => {
+  const t = setup();
+  t.button.click();
+  t.advance(6000);
+  assert.ok(t.opened());
+  assert.equal(t.back(), true);
+  assert.equal(t.opened(), false);
+  assert.equal(t.back(), false);
+});
+test('back also cancels timed connection feedback without leaving a stale timer', () => {
+  const t = setup();
+  t.paired(); t.button.click();
+  assert.equal(t.back(), true);
+  assert.equal(t.opened(), false);
+  t.advance(500); t.button.click(); t.advance(500);
+  assert.ok(t.opened());
+  t.advance(500);
+  assert.equal(t.opened(), false);
+});
+test('Power sends a single off command, shows Desligando, then wakes and reconnects without opening settings', () => {
+  const t = setup();
+  const s = t.paired();
+  t.button.click();
+  t.power();
+  assert.equal(t.status(), 'Desligando');
+  assert.equal(t.opened(), false);
+  t.button.click();
+  assert.equal(t.opened(), false);
+  assert.deepEqual(s.sent.filter(x => x.method === 'ms.remote.control').map(x => x.params.DataOfCmd), ['KEY_POWER']);
+  s.close();
+  assert.equal(t.status(), 'TV em espera');
+  t.button.click();
+  assert.ok(t.opened());
+  t.power();
+  assert.equal(t.wakes, 1);
+  assert.equal(t.status(), 'Ligando a TV');
+  assert.equal(t.opened(), false);
+  t.advance(2500);
+  const reopened = t.sockets.at(-1);
+  assert.match(reopened.url, /[?&]token=789/);
+  reopened.open(); reopened.pair();
+  assert.equal(t.status(), 'Conectado à TV');
+  assert.equal(t.opened(), false);
+});
+test('failed wake keeps the existing notification and does not schedule a reconnect', () => {
+  const t = setup({wakeResult: 'missing_mac'});
+  t.button.click();
+  t.power();
+  assert.equal(t.status(), 'Não foi possível enviar o sinal');
+  assert.equal(t.opened(), false);
+  t.advance(30000);
+  assert.equal(t.sockets.length, 0);
+});
+test('wake socket failure still respects the overall timeout', () => {
+  const t = setup();
+  t.paired().close();
+  t.power();
+  t.advance(2500);
+  t.sockets.at(-1).close();
+  t.advance(27500);
+  assert.equal(t.status(), 'TV não respondeu');
+  assert.equal(t.opened(), false);
 });

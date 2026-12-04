@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=20">
 <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=21">
 <link rel="apple-touch-icon" href="./icons/icon-192.png?v=20">
-<link rel="stylesheet" href="./styles.css?v=21">
+<link rel="stylesheet" href="./styles.css?v=22">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
@@ -24,7 +24,7 @@
   </a>
   <div class="top-actions">
     <div class="mobile-power"><button class="digital-btn power" type="button" aria-label="Ligar / desligar" data-key="KEY_POWER"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 5.8a8 8 0 1 0 11.4 0"/></svg></button></div>
-    <button class="mobile-settings" id="mobileSettings" type="button" aria-expanded="false" aria-controls="connectionColumn" aria-label="Abrir status da conexão" title="Status da conexão"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button>
+    <button class="mobile-settings" id="mobileSettings" type="button" aria-expanded="false" aria-controls="connectionColumn" aria-label="Configurações de conexão" title="Configurações de conexão"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m9.5 3-.8 2.3-2 .9-2.2-1-1.9 3.3 1.5 1.9v2.2l-1.5 1.9 1.9 3.3 2.2-1 2 .9.8 2.3h4l.8-2.3 2-.9 2.2 1 1.9-3.3-1.5-1.9v-2.2l1.5-1.9-1.9-3.3-2.2 1-2-.9-.8-2.3z" transform="translate(0 1)"/></svg></button>
     <div class="connection-indicator" id="connectionBadge" data-state="disconnected">
       <span class="status-dot"></span><span id="connectionLabel">DESCONECTADO</span>
     </div>
@@ -36,7 +36,7 @@
 <aside class="side-column connection-column" id="connectionColumn">
 <section class="panel connection-panel">
   <div class="panel-heading"><span class="eyebrow">SUA TELEVISÃO</span><span class="panel-icon">⌁</span></div>
-  <h1>Conexão</h1>
+  <h1 class="connection-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m9.5 3-.8 2.3-2 .9-2.2-1-1.9 3.3 1.5 1.9v2.2l-1.5 1.9 1.9 3.3 2.2-1 2 .9.8 2.3h4l.8-2.3 2-.9 2.2 1 1.9-3.3-1.5-1.9v-2.2l1.5-1.9-1.9-3.3-2.2 1-2-.9-.8-2.3z" transform="translate(0 1)"/></svg> Configurações de conexão</h1>
   <p class="panel-description">Conecte o controle à mesma rede Wi-Fi da sua Samsung.</p>
   <label class="field-label" for="tvIp">Endereço IP da TV</label>
   <div class="connection-row">
@@ -153,6 +153,6 @@
     <p class="guide-note">Você só precisa fazer isso uma vez neste aparelho.</p>
   </div>
 </dialog>
-<script src="./app.js?v=32" defer></script>
+<script src="./app.js?v=33" defer></script>
 </body>
 </html>

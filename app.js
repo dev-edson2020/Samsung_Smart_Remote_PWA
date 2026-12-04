@@ -25,6 +25,8 @@ let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
 let connectedFeedbackTimer = null;
+let connectionPanelTimer = null;
+const CONNECTION_PANEL_TIMEOUT_MS = 1000;
 let continueAfterCertificateGuide = false;
 let powerActionPending = false;
 let powerActionTimer = null;
@@ -178,17 +180,37 @@ function showToast(message, duration = 3000) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => ui.toast.classList.remove("show"), duration);
 }
+function isConnectionPanelOpen() {
+  return $("connectionColumn").classList.contains("connection-open");
+}
+function scheduleConnectionPanelClose() {
+  clearTimeout(connectionPanelTimer);
+  connectionPanelTimer = setTimeout(closeConnectionPanel, CONNECTION_PANEL_TIMEOUT_MS);
+}
 function closeConnectionPanel() {
+  clearTimeout(connectionPanelTimer);
+  connectionPanelTimer = null;
   const column = $("connectionColumn");
   const settingsButton = $("mobileSettings");
-  if (column) column.classList.remove("connection-open");
+  if (column) column.classList.remove("connection-open", "connection-confirming");
   if (settingsButton) {
     settingsButton.setAttribute("aria-expanded", "false");
-    settingsButton.setAttribute("aria-label", "Abrir status da conexão");
-    settingsButton.title = "Status da conexão";
+    settingsButton.setAttribute("aria-label", "Configurações de conexão");
+    settingsButton.title = "Configurações de conexão";
   }
   ui.ip.blur();
 }
+window.dismissConnectionUi = function() {
+  if (ui.firstConnectionDialog.open) {
+    ui.firstConnectionDialog.close();
+    closeConnectionPanel();
+    return true;
+  }
+  if (!isConnectionPanelOpen()) return false;
+  closeConnectionPanel();
+  return true;
+};
+
 function setStatus(state, label, detail) {
   const wasConnected = ui.badge.dataset.state === "connected";
   clearTimeout(connectedFeedbackTimer);
@@ -203,11 +225,17 @@ function setStatus(state, label, detail) {
   const connectionColumn = $("connectionColumn");
   if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
 
+  ui.ip.readOnly = state === "connected";
+  if (state !== "connected" && wasConnected && connectionPanelTimer !== null) closeConnectionPanel();
+
   if (state === "connected") {
     ui.ip.blur();
     ui.connect.disabled = true;
     ui.connect.textContent = "CONECTADO";
-    if (!wasConnected) closeConnectionPanel();
+    if (!wasConnected && isConnectionPanelOpen()) {
+      connectionColumn.classList.add("connection-confirming");
+      scheduleConnectionPanelClose();
+    }
     if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
     connectedFeedbackTimer = setTimeout(() => {
       ui.detail.classList.add("connection-feedback-hidden");
@@ -373,6 +401,7 @@ function startWakeSequence() {
   };
 
   sendWakeBurst();
+  if (powerState !== "waking") return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     if (powerState === "waking" && !connected && !connecting) {
@@ -386,6 +415,8 @@ function sendKey(key) {
     showToast("Aguarde a televisão concluir a operação.");
     return;
   }
+
+  if (key === "KEY_POWER") closeConnectionPanel();
 
   if (key === "KEY_POWER" && (!connected || !socket || socket.readyState !== WebSocket.OPEN)) {
     startWakeSequence();
@@ -413,7 +444,7 @@ function sendKey(key) {
       ? "Comando para desligar enviado"
       : `Comando enviado: ${key.replace("KEY_", "")}`;
     if (key === "KEY_POWER") {
-      setStatus("disconnected", "Desligando TV", "Comando enviado. Aguardando a televisão entrar em modo de espera...");
+      setStatus("disconnected", "Desligando", "Comando enviado. Aguardando a televisão entrar em modo de espera...");
       clearPowerOffTimer();
       powerOffTimer = setTimeout(finishPowerOff, 4500);
     }
@@ -818,7 +849,6 @@ function connectToTv(options = {}) {
     }
     if (powerState === "off") return;
 
-    clearPowerActionPending();
     closeAppControlSocket();
     installedApps = [];
 
@@ -830,6 +860,7 @@ function connectToTv(options = {}) {
       return;
     }
 
+    clearPowerActionPending();
     ui.connect.disabled = false;
     if (denied) {
       ui.connect.textContent = "TENTAR NOVAMENTE";
@@ -939,21 +970,29 @@ function setupDigitalRemote() {
   });
   const toggle = $("mobileSettings");
   toggle.addEventListener("click", () => {
-    const open = toggle.getAttribute("aria-expanded") !== "true";
-    if (!open) {
+    if (powerState === "turningOff" || powerState === "waking") return;
+    const isConnected = ui.badge.dataset.state === "connected";
+    if (!isConnected && isConnectionPanelOpen()) {
       closeConnectionPanel();
       return;
     }
 
-    $("connectionColumn").classList.add("connection-open");
+    const connectionColumn = $("connectionColumn");
+    connectionColumn.classList.remove("connection-confirming");
+    connectionColumn.classList.add("connection-open");
     toggle.setAttribute("aria-expanded", "true");
-    toggle.setAttribute("aria-label", "Fechar status da conexão");
-    toggle.title = "Fechar status da conexão";
+    const label = isConnected ? "Status da conexão" : "Fechar configurações de conexão";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
     ui.ip.blur();
 
     ui.state.classList.remove("connection-feedback-hidden");
-    if (connected) ui.detail.classList.add("connection-feedback-hidden");
-    else ui.detail.classList.remove("connection-feedback-hidden");
+    if (isConnected) {
+      ui.detail.classList.add("connection-feedback-hidden");
+      scheduleConnectionPanelClose();
+    } else {
+      ui.detail.classList.remove("connection-feedback-hidden");
+    }
   });
 }
 
