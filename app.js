@@ -546,9 +546,9 @@ async function installApp() {
   deferredInstallPrompt = null;
 }
 function setupInstall() {
-  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches || window.navigator.standalone === true;
-  // Do not advertise installation unless the browser explicitly says it is available.
-  ui.install.hidden = true;
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  // Keep the install action visible in browser tabs/custom tabs; hide only inside the installed app.
+  ui.install.hidden = standalone;
   if (!standalone) {
     window.addEventListener("beforeinstallprompt", event => {
       event.preventDefault();
