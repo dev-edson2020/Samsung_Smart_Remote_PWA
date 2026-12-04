@@ -26,6 +26,7 @@ let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
 let connectedFeedbackTimer = null;
 let continueAfterCertificateGuide = false;
+const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
 function getToken(ip) {
@@ -53,6 +54,39 @@ function clearCertificatePending(ip) {
 function markCertificateReady(ip) {
   try { localStorage.setItem(certificateReadyKey(ip), "1"); } catch {}
   clearCertificatePending(ip);
+}
+function clearReconnectTimer() {
+  if (reconnectTimer !== null) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
+function canAutoReconnect(ip) {
+  return validIPv4(ip) && isCertificateReady(ip) && !denied;
+}
+function scheduleReconnect(ip, reason = "A TV não está disponível.") {
+  if (!canAutoReconnect(ip)) return;
+  clearReconnectTimer();
+
+  const delay = RECONNECT_DELAYS_MS[Math.min(reconnectAttempts, RECONNECT_DELAYS_MS.length - 1)];
+  reconnectAttempts = Math.min(reconnectAttempts + 1, RECONNECT_DELAYS_MS.length - 1);
+  setStatus("disconnected", "Reconexão automática", `${reason} Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`);
+  ui.connect.disabled = false;
+  ui.connect.textContent = "TENTAR AGORA";
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (document.visibilityState !== "visible" || navigator.onLine === false) return;
+    if (!connected && !connecting && canAutoReconnect(ip)) {
+      connectToTv({ automatic: true });
+    }
+  }, delay);
+}
+function tryAutoReconnect() {
+  const ip = ui.ip.value.trim();
+  if (!canAutoReconnect(ip) || connected || connecting) return;
+  clearReconnectTimer();
+  connectToTv({ automatic: true });
 }
 function showToast(message, duration = 3000) {
   ui.toast.textContent = message;
@@ -334,8 +368,13 @@ async function launchApp(name) {
 
   showToast(`Não foi possível enviar o comando para abrir ${name}.`);
 }
-function connectToTv() {
+function connectToTv(options = {}) {
+  const automatic = options.automatic === true;
   if (connecting || connected) return;
+  if (!automatic) {
+    clearReconnectTimer();
+    reconnectAttempts = 0;
+  }
   const ip = ui.ip.value.trim();
   if (!validIPv4(ip)) {
     showToast("Informe um endereço IP válido para a TV.");
@@ -355,6 +394,10 @@ function connectToTv() {
   const skipCertificateGuide = continueAfterCertificateGuide;
   continueAfterCertificateGuide = false;
   if (!isCertificateReady(ip) && !skipCertificateGuide) {
+    if (automatic) {
+      setStatus("error", "Primeira conexão necessária", "Toque em Conectar para concluir a autorização inicial da televisão.");
+      return;
+    }
     try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
     setCertificatePending(ip);
     ui.connect.disabled = false;
@@ -368,7 +411,7 @@ function connectToTv() {
   closeAppControlSocket();
   installedApps = [];
   updateCertificateLink();
-  clearTimeout(reconnectTimer);
+  clearReconnectTimer();
   denied = false;
   connecting = true;
   ui.connect.disabled = true;
@@ -385,26 +428,37 @@ function connectToTv() {
   try { socket = new WebSocket(url); }
   catch {
     connecting = false;
-    clearCertificatePending(ip);
+    socket = null;
+    if (!isCertificateReady(ip)) clearCertificatePending(ip);
     ui.connect.disabled = false;
-    ui.connect.textContent = "CONECTAR";
-    setStatus("error", "Não foi possível conectar", "Confira o IP e tente novamente. Na primeira conexão, o app abrirá a etapa de segurança automaticamente.");
+    ui.connect.textContent = automatic ? "TENTAR AGORA" : "CONECTAR";
+    if (automatic) {
+      scheduleReconnect(ip, "Não foi possível iniciar a conexão com a TV.");
+    } else {
+      setStatus("error", "Não foi possível conectar", "Confira o IP e tente novamente. Na primeira conexão, o app abrirá a etapa de segurança automaticamente.");
+    }
     return;
   }
 
   const currentSocket = socket;
   connectionTimeout = setTimeout(() => {
     if (currentSocket === socket && !connected) {
-      if (!socketOpened) {
+      const previouslyAuthorized = isCertificateReady(ip);
+      if (!socketOpened && !previouslyAuthorized) {
         clearCertificatePending(ip);
         ui.connect.textContent = "CONECTAR";
       }
-      setStatus("error", "Tempo de conexão esgotado", socketOpened
-        ? "A TV não respondeu. Confira se ela está ligada e escolha Permitir se aparecer o pedido."
-        : "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais.");
+      setStatus("error",
+        socketOpened ? "Tempo de conexão esgotado" : previouslyAuthorized ? "TV indisponível" : "Acesso à TV não liberado",
+        socketOpened
+          ? "A TV não respondeu. Confira se ela está ligada e escolha Permitir se aparecer o pedido."
+          : previouslyAuthorized
+            ? "A televisão não respondeu. O aplicativo tentará reconectar automaticamente."
+            : "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais."
+      );
       currentSocket.close();
     }
-  }, 30000);
+  }, automatic ? 12000 : 30000);
   socket.addEventListener("open", () => {
     socketOpened = true;
     markCertificateReady(ip);
@@ -417,6 +471,7 @@ function connectToTv() {
     const data = message.data || {};
     if (eventName === "ms.channel.connect") {
       clearTimeout(connectionTimeout);
+      clearReconnectTimer();
       reconnectAttempts = 0;
       if (data.token) saveToken(ip, String(data.token));
       connected = true;
@@ -438,6 +493,8 @@ function connectToTv() {
       if (list.length) installedApps = list;
     } else if (eventName === "ms.channel.unauthorized") {
       clearTimeout(connectionTimeout);
+      clearReconnectTimer();
+      reconnectAttempts = 0;
       denied = true;
       connected = false;
       connecting = false;
@@ -448,13 +505,13 @@ function connectToTv() {
   });
   socket.addEventListener("error", () => {
     if (!connected && !denied) {
-      if (!socketOpened) {
+      if (!socketOpened && !isCertificateReady(ip)) {
         clearCertificatePending(ip);
         ui.connect.disabled = false;
         ui.connect.textContent = "CONECTAR";
         setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
       } else {
-        setStatus("error", "Falha na conexão com a TV", "Confira se o celular e a TV estão na mesma rede Wi-Fi e tente novamente.");
+        setStatus("disconnected", "Conexão interrompida", "O aplicativo tentará reconectar automaticamente.");
       }
     }
   });
@@ -466,21 +523,25 @@ function connectToTv() {
     closeAppControlSocket();
     installedApps = [];
     ui.connect.disabled = false;
-    ui.connect.textContent = "CONECTAR";
-    if (denied) return;
-    if (!socketOpened) {
-      clearCertificatePending(ip);
+
+    if (denied) {
+      ui.connect.textContent = "TENTAR NOVAMENTE";
+      return;
+    }
+
+    if (!isCertificateReady(ip)) {
+      if (!socketOpened) clearCertificatePending(ip);
       ui.connect.textContent = "CONECTAR";
+      setStatus("error", "Acesso à TV não liberado", "Conclua a liberação inicial e depois volte para conectar à televisão.");
+      return;
     }
-    if (wasConnected) {
-      setStatus("disconnected", "Conexão encerrada", "A TV encerrou a conexão. Toque em Conectar para voltar.");
-    } else if (!socketOpened && event.code !== 1000) {
-      setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
-    } else if (event.code !== 1000) {
-      setStatus("error", "Conexão encerrada", "Confira se os dois aparelhos estão na mesma rede Wi-Fi e tente novamente.");
-    } else {
-      setStatus("disconnected", "Desconectado", "Pronto para conectar à TV.");
-    }
+
+    const reason = wasConnected
+      ? "A conexão com a TV foi encerrada."
+      : "A televisão não respondeu.";
+    ui.connect.textContent = "TENTAR AGORA";
+    setStatus("disconnected", "Reconexão automática", `${reason} Vamos tentar novamente.`);
+    scheduleReconnect(ip, reason);
   });
 }
 
@@ -629,7 +690,7 @@ function init() {
     ui.connect.textContent = "CONTINUAR CONEXÃO";
     setStatus("connecting", "Primeiro acesso à TV", "Toque em Conectar para ver novamente os passos de liberação.");
   }
-  ui.connect.addEventListener("click", connectToTv);
+  ui.connect.addEventListener("click", () => connectToTv());
   $("closeFirstConnectionDialog").addEventListener("click", () => ui.firstConnectionDialog.close());
   ui.continueConnectionButton.addEventListener("click", continueConnectionAfterGuide);
   ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
@@ -638,7 +699,24 @@ function init() {
   setupDigitalRemote();
   setupInstall();
   registerServiceWorker();
-  window.addEventListener("offline", () => showToast("Sem internet. O controle abre, mas precisa da rede local para falar com a TV."));
-  window.addEventListener("online", () => showToast("Rede disponível."));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") tryAutoReconnect();
+  });
+  window.addEventListener("pageshow", tryAutoReconnect);
+  window.addEventListener("offline", () => {
+    showToast("Sem internet. O controle abre, mas precisa da rede local para falar com a TV.");
+    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+      try { socket.close(); } catch {}
+    }
+  });
+  window.addEventListener("online", () => {
+    showToast("Rede disponível.");
+    tryAutoReconnect();
+  });
+
+  if (isCertificateReady(ui.ip.value.trim())) {
+    setStatus("connecting", "Conectando à sua TV", "Iniciando conexão automática...");
+    window.setTimeout(tryAutoReconnect, 0);
+  }
 }
 init();
