@@ -41,6 +41,31 @@ const WAKE_RETRY_INTERVAL_MS = 3500;
 const MAX_WAKE_ATTEMPTS = 4;
 const WAKE_SEQUENCE_TIMEOUT_MS = 120000;
 const WAKE_HANDSHAKE_TIMEOUT_MS = 25000;
+const WAKE_FIRST_CONNECT_DELAY_MS = 700;
+const WAKE_ON_CONFIRM_DELAY_MS = 1500;
+const POWER_PRESS_PREVIEW_MS = 90;
+const POWER_PRESS_EFFECT_MS = 250;
+const powerPressTimers = new WeakMap();
+const compactStatus = new Map([
+  ["Conectado à TV", "Conectado"],
+  ["Ligando a TV", "Ligando TV"],
+  ["Aguardando a TV ligar", "Ligando TV"],
+  ["Confirmando que a TV ligou", "Confirmando"],
+  ["Ligação da TV não confirmada", "Sem confirmação"],
+  ["Aguardando autorização", "Permissão na TV"],
+  ["TV em espera", "Em espera"],
+  ["Reconexão automática", "Reconectando"],
+  ["Conexão interrompida", "Reconectando"],
+  ["Conectando à sua TV", "Conectando"],
+  ["Conectando à TV", "Conectando"],
+  ["Primeiro acesso à TV", "Primeiro acesso"],
+  ["Primeira conexão necessária", "Primeira conexão"],
+  ["Não foi possível enviar o sinal", "Falha ao ligar"],
+  ["Não foi possível conectar", "Falha na conexão"],
+  ["Acesso à TV não liberado", "Acesso não liberado"],
+  ["Confiança da TV pendente", "Acesso pendente"],
+  ["Falha ao abrir aplicativo", "Falha ao abrir app"]
+]);
 
 function setPowerActionPending(durationMs, onTimeout = null) {
   powerActionPending = true;
@@ -237,7 +262,8 @@ function setStatus(state, label, detail) {
 
   ui.badge.dataset.state = state;
   ui.state.dataset.state = state;
-  ui.badgeLabel.textContent = label.toUpperCase();
+  ui.badgeLabel.textContent = (compactStatus.get(label) || label).toUpperCase();
+  ui.badge.title = label;
   ui.status.textContent = label;
   ui.detail.textContent = detail;
 
@@ -339,7 +365,7 @@ window.receiveTvPowerState = (request, state) => {
     }
     target.firstOn = true;
     setStatus("connecting", "Confirmando que a TV ligou", "Aguardando a confirmação da TV.");
-    wakeProbeTimer = setTimeout(() => readWakePower(target), 3000);
+    wakeProbeTimer = setTimeout(() => readWakePower(target), WAKE_ON_CONFIRM_DELAY_MS);
     return;
   }
   target.firstOn = false;
@@ -505,7 +531,7 @@ function startWakeSequence() {
     if (powerState === "waking" && !connected && !connecting) {
       connectToTv({ automatic: true });
     }
-  }, 2500);
+  }, WAKE_FIRST_CONNECT_DELAY_MS);
 }
 
 function sendKey(key) {
@@ -1084,7 +1110,17 @@ function buildHotspots() {
 
 function setupDigitalRemote() {
   document.querySelectorAll(".digital-btn").forEach(button => {
-    const run = () => button.dataset.app ? launchApp(button.dataset.app) : sendKey(button.dataset.key);
+    const run = () => {
+      if (button.dataset.key === "KEY_POWER") {
+        clearTimeout(powerPressTimers.get(button));
+        button.classList.add("power-pressed");
+        powerPressTimers.set(button, setTimeout(() => button.classList.remove("power-pressed"), POWER_PRESS_EFFECT_MS));
+        // Give the touch feedback a frame to render before calling the Android network bridge.
+        setTimeout(() => sendKey("KEY_POWER"), POWER_PRESS_PREVIEW_MS);
+      } else {
+        button.dataset.app ? launchApp(button.dataset.app) : sendKey(button.dataset.key);
+      }
+    };
     button.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
       event.preventDefault();

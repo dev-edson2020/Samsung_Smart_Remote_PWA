@@ -963,3 +963,29 @@
   .topbar .install-button { width:34px; padding:0; font-size:0; }
   .topbar .install-button::before { content:"↓"; font-size:16px; }
 }
+
+/* Show the whole compact connection label and make a quick tap visible. */
+@media (max-width:700px) {
+  .topbar .connection-indicator {
+    max-width:min(170px, calc(100% - 140px));
+    font-size:10px;
+    line-height:1.15;
+  }
+  .topbar .connection-indicator #connectionLabel {
+    overflow:visible;
+    text-overflow:clip;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+}
+.topbar .mobile-power .digital-btn.power:is(:active, .power-pressed) {
+  transform:scale(.88);
+  color:#fff2f4;
+  background:#8a2835;
+  border-color:#ff778a;
+  box-shadow:0 0 0 4px #ff53634d, 0 0 18px #ff53637a;
+}
+@media (prefers-reduced-motion:reduce) {
+  .topbar .mobile-power .digital-btn.power { transition:none; }
+  .topbar .mobile-power .digital-btn.power:is(:active, .power-pressed) { transform:none; }
+}

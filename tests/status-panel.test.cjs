@@ -21,6 +21,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
           toggle: (x, on) => on ? classes.add(x) : classes.delete(x) },
         getAttribute: x => attrs.get(x), setAttribute: (x, v) => attrs.set(x,v),
         addEventListener: (x, fn) => events.set(x, fn), click: () => events.get('click')(),
+        fire: (x, event) => events.get(x)?.(event),
         blur() {}, close() { this.open = false; }
       });
     }
@@ -39,12 +40,14 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     pair(token = '789') { this.emit('message', {data: JSON.stringify({event: 'ms.channel.connect', data: {token}})}); }
   }
 
+  const powerControl = node('testPowerButton');
+  powerControl.dataset.key = 'KEY_POWER';
   const ctx = vm.createContext({
-    document: { getElementById: node, querySelectorAll: () => [], visibilityState: 'visible' },
+    document: { getElementById: node, querySelectorAll: selector => selector === '.digital-btn' ? [powerControl] : [], visibilityState: 'visible' },
     navigator: {onLine: true}, WebSocket: Socket, URL, URLSearchParams, btoa, console,
     localStorage: {getItem: k => local.get(k), setItem: (k,v) => local.set(k,v), removeItem: k => local.delete(k)},
     setTimeout(fn, delay) { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
-    clearTimeout(id) { timers.delete(id); }
+    clearTimeout(id) { timers.delete(id); }, clearInterval(id) { timers.delete(id); }
   });
   ctx.window = ctx;
   ctx.matchMedia = () => ({ matches: false });
@@ -70,7 +73,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     now = end;
   };
 
-  return { button, panel, advance, node, sockets, get wakes() { return wakes; },
+  return { button, panel, powerControl, advance, node, sockets, get wakes() { return wakes; },
     reportPower: (state, id = powerRequests.at(-1)?.id) => ctx.receiveTvPowerState(id, state),
     powerRequests,
     opened: () => panel.classList.contains('connection-open'),
@@ -149,10 +152,15 @@ test('Power sends a single off command, shows Desligando, then wakes and reconne
   assert.equal(t.wakes, 1);
   assert.equal(t.status(), 'Ligando a TV');
   assert.equal(t.opened(), false);
-  t.advance(2500);
+  t.advance(699);
+  assert.equal(t.sockets.length, 1);
+  t.advance(1);
   const reopened = t.sockets.at(-1);
   assert.match(reopened.url, /[?&]token=789/);
-  reopened.open(); reopened.pair(); t.advance(3000);
+  reopened.open(); reopened.pair();
+  t.advance(1499);
+  assert.equal(t.status(), 'Confirmando que a TV ligou');
+  t.advance(1);
   assert.equal(t.status(), 'Conectado à TV');
   assert.equal(t.opened(), false);
 });
@@ -364,4 +372,31 @@ test('missing or foreign client token data must not replace the current authoriz
     channel.emit('message', {data: JSON.stringify({event: 'ms.channel.connect', data})});
     assert.equal(savedTokens.get(ip), 'existing-token');
   }
+});
+
+
+test('a touch shows Power feedback before opening the native wake flow', () => {
+  const t = setup();
+  t.powerControl.fire('pointerdown', {pointerType: 'touch', button: 0, pointerId: 1, preventDefault() {}});
+  assert.equal(t.powerControl.classList.contains('power-pressed'), true);
+  t.powerControl.fire('pointerup', {});
+  t.powerControl.fire('click', {detail: 1});
+  t.advance(89);
+  assert.equal(t.wakes, 0);
+  t.advance(1);
+  assert.equal(t.wakes, 1);
+  t.advance(160);
+  assert.equal(t.powerControl.classList.contains('power-pressed'), false);
+});
+
+test('the mobile status is concise without losing the full connection detail', () => {
+  const t = setup();
+  const old = t.paired();
+  assert.equal(t.node('connectionLabel').textContent, 'CONECTADO');
+  assert.equal(t.node('connectionBadge').title, 'Conectado à TV');
+  t.power(); old.close();
+  assert.equal(t.node('connectionLabel').textContent, 'EM ESPERA');
+  t.power(); t.advance(700);
+  assert.equal(t.node('connectionLabel').textContent, 'LIGANDO TV');
+  assert.equal(t.status(), 'Aguardando a TV ligar');
 });
