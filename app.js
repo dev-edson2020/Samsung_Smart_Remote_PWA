@@ -76,27 +76,37 @@ function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
 function hasSavedAuthorization(ip) {
   return Boolean(getToken(ip));
 }
-function getToken(ip) {
-  try {
-    const localToken = localStorage.getItem(tokenKey(ip));
-    if (localToken) return localToken;
-  } catch {}
+function normalizeTvToken(value) {
+  if (typeof value !== "string" && !(Number.isSafeInteger(value) && value >= 0)) return "";
+  const normalized = String(value).trim();
+  return normalized.length <= 2048 ? normalized : "";
+}
+function tokenFromChannelConnect(data) {
+  const explicit = normalizeTvToken(data?.token);
+  if (explicit) return explicit;
 
+  // Some Samsung firmware includes the token only in this connection's client record.
+  if (typeof data?.id !== "string" || !data.id || !Array.isArray(data.clients)) return "";
+  const ownClient = data.clients.find(client => client?.id === data.id && client.isHost !== true);
+  return normalizeTvToken(ownClient?.attributes?.token);
+}
+function getToken(ip) {
   const nativeBridge = window.SamsungRemoteNative;
   if (nativeBridge && typeof nativeBridge.getTvToken === "function") {
     try {
-      const nativeToken = String(nativeBridge.getTvToken(ip) || "").trim();
-      if (nativeToken) {
-        try { localStorage.setItem(tokenKey(ip), nativeToken); } catch {}
-        return nativeToken;
-      }
+      const nativeToken = normalizeTvToken(nativeBridge.getTvToken(ip));
+      if (nativeToken) return nativeToken;
     } catch {}
   }
-  return "";
+  try {
+    return normalizeTvToken(localStorage.getItem(tokenKey(ip)));
+  } catch {
+    return "";
+  }
 }
 function saveToken(ip, token) {
-  const normalizedToken = String(token || "").trim();
-  if (!normalizedToken || normalizedToken.length > 2048) return;
+  const normalizedToken = normalizeTvToken(token);
+  if (!normalizedToken) return;
   try { localStorage.setItem(tokenKey(ip), normalizedToken); } catch {}
 
   const nativeBridge = window.SamsungRemoteNative;
@@ -896,7 +906,8 @@ function connectToTv(options = {}) {
     const eventName = message.event || "";
     const data = message.data || {};
     if (eventName === "ms.channel.connect") {
-      if (data.token) saveToken(ip, String(data.token));
+      const authorization = tokenFromChannelConnect(data);
+      if (authorization) saveToken(ip, authorization);
       if (powerState === "waking") {
         wakeTrace.authenticated = true;
         clearTimeout(connectionTimeout);

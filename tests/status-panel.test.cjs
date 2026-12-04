@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
 assert.match(source, /\ninit\(\);\s*$/);
 
-function setup({wakeResult = 'sent', initialPower = 'on'} = {}) {
+function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map()} = {}) {
   const nodes = new Map(), timers = new Map(), sockets = [], local = new Map();
   let timerId = 0, now = 0, wakes = 0;
   const powerRequests = [];
@@ -41,7 +41,7 @@ function setup({wakeResult = 'sent', initialPower = 'on'} = {}) {
 
   const ctx = vm.createContext({
     document: { getElementById: node, querySelectorAll: () => [], visibilityState: 'visible' },
-    navigator: {onLine: true}, WebSocket: Socket, URLSearchParams, btoa, console,
+    navigator: {onLine: true}, WebSocket: Socket, URL, URLSearchParams, btoa, console,
     localStorage: {getItem: k => local.get(k), setItem: (k,v) => local.set(k,v), removeItem: k => local.delete(k)},
     setTimeout(fn, delay) { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
     clearTimeout(id) { timers.delete(id); }
@@ -50,6 +50,9 @@ function setup({wakeResult = 'sent', initialPower = 'on'} = {}) {
   ctx.matchMedia = () => ({ matches: false });
   ctx.isSecureContext = true;
   ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return Array.isArray(wakeResult) ? (wakeResult[wakes - 1] ?? 'sent') : wakeResult; },
+    getTvToken: ip => savedTokens.get(ip) ?? '',
+    saveTvToken: (ip, token) => savedTokens.set(ip, token),
+    clearTvToken: ip => savedTokens.delete(ip),
     requestTvPowerState(ip, id) {
       powerRequests.push({ip, id});
       if (initialPower) ctx.receiveTvPowerState(id, initialPower);
@@ -321,4 +324,44 @@ test('one transient on report followed by standby cannot complete the Power atte
   t.advance(3000); t.reportPower('standby');
   assert.equal(t.status(), 'Aguardando a TV ligar');
   assert.equal(t.node('connectCta').hidden, true);
+});
+
+
+test('the paired client token survives an Android app restart even with empty web storage', () => {
+  const ip = '192.168.1.4';
+  const savedTokens = new Map();
+  const first = setup({savedTokens});
+  first.connect();
+  const channel = first.sockets[0]; channel.open();
+  channel.emit('message', {data: JSON.stringify({
+    event: 'ms.channel.connect',
+    data: {id: 'current-client', clients: [
+      {id: 'host', isHost: true, attributes: {token: 'never-use-host'}},
+      {id: 'different-client', attributes: {token: 'never-use-other-client'}},
+      {id: 'current-client', isHost: false, attributes: {token: 'paired-token'}}
+    ]}
+  })});
+  assert.equal(first.status(), 'Conectado à TV');
+  assert.equal(savedTokens.get(ip), 'paired-token');
+  const afterUpdate = setup({savedTokens});
+  afterUpdate.connect();
+  assert.equal(new URL(afterUpdate.sockets[0].url).searchParams.get('token'), 'paired-token');
+  afterUpdate.sockets[0].open();
+  assert.equal(afterUpdate.status(), 'Conectando à TV');
+});
+
+test('missing or foreign client token data must not replace the current authorization', () => {
+  const ip = '192.168.1.4';
+  const savedTokens = new Map([[ip, 'existing-token']]);
+  const t = setup({savedTokens});
+  t.connect();
+  const channel = t.sockets[0]; channel.open();
+  for (const data of [
+    {id: 'current-client', clients: [{id: 'other-client', attributes: {token: 'wrong-token'}}]},
+    {id: 'current-client', clients: [{id: 'current-client', isHost: true, attributes: {token: 'host-token'}}]},
+    {id: 'current-client', token: {}, clients: [{id: 'current-client', attributes: {token: false}}]}
+  ]) {
+    channel.emit('message', {data: JSON.stringify({event: 'ms.channel.connect', data})});
+    assert.equal(savedTokens.get(ip), 'existing-token');
+  }
 });
