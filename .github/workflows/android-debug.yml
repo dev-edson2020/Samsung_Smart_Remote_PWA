@@ -41,6 +41,12 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: samsung-smart-remote-debug-keystore-v1
+
       - name: Run unit tests and build APK
         run: gradle -p android-app testDebugUnitTest assembleDebug
 
