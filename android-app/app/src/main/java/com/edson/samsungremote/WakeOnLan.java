@@ -1,5 +1,7 @@
 package com.edson.samsungremote;
 
+import android.net.Network;
+
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -38,7 +40,7 @@ final class WakeOnLan {
         return packet;
     }
 
-    static void send(String macAddress, String tvIp, InetAddress directedBroadcast) throws IOException {
+    static void send(String macAddress, String tvIp, InetAddress directedBroadcast, Network wifiNetwork) throws IOException {
         byte[] payload = buildMagicPacket(macAddress);
         Map<String, InetAddress> destinations = new LinkedHashMap<>();
         destinations.put("255.255.255.255", InetAddress.getByName("255.255.255.255"));
@@ -51,6 +53,7 @@ final class WakeOnLan {
         }
 
         try (DatagramSocket socket = new DatagramSocket()) {
+            if (wifiNetwork != null) wifiNetwork.bindSocket(socket);
             socket.setBroadcast(true);
             for (int round = 0; round < SEND_ROUNDS; round++) {
                 for (InetAddress destination : destinations.values()) {

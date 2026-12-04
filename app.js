@@ -28,13 +28,21 @@ let connectedFeedbackTimer = null;
 let continueAfterCertificateGuide = false;
 let powerActionPending = false;
 let powerActionTimer = null;
+let powerState = "idle"; // idle | turningOff | off | waking
+let powerOffTimer = null;
+let wakeRetryTimer = null;
+let wakeAttempts = 0;
+const WAKE_RETRY_INTERVAL_MS = 3500;
+const MAX_WAKE_ATTEMPTS = 4;
+const WAKE_SEQUENCE_TIMEOUT_MS = 30000;
 
-function setPowerActionPending(durationMs) {
+function setPowerActionPending(durationMs, onTimeout = null) {
   powerActionPending = true;
   clearTimeout(powerActionTimer);
   powerActionTimer = setTimeout(() => {
     powerActionPending = false;
     powerActionTimer = null;
+    if (typeof onTimeout === "function") onTimeout();
   }, durationMs);
 }
 function clearPowerActionPending() {
@@ -42,7 +50,21 @@ function clearPowerActionPending() {
   clearTimeout(powerActionTimer);
   powerActionTimer = null;
 }
+function clearWakeRetryTimer() {
+  if (wakeRetryTimer !== null) {
+    clearTimeout(wakeRetryTimer);
+    wakeRetryTimer = null;
+  }
+  wakeAttempts = 0;
+}
+function clearPowerOffTimer() {
+  if (powerOffTimer !== null) {
+    clearTimeout(powerOffTimer);
+    powerOffTimer = null;
+  }
+}
 const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
+const WAKE_RECONNECT_DELAYS_MS = [1500, 2500, 3500, 5000];
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
 function authorizedKey(ip) { return `samsung-smart-remote-authorized:${ip}`; }
@@ -89,25 +111,32 @@ function canAutoReconnect(ip) {
   return validIPv4(ip) && isCertificateReady(ip) && hasSavedAuthorization(ip) && !denied;
 }
 function scheduleReconnect(ip, reason = "A TV não está disponível.") {
-  if (!canAutoReconnect(ip)) return;
+  if (!canAutoReconnect(ip) || powerState === "off" || powerState === "turningOff") return;
   clearReconnectTimer();
 
-  const delay = RECONNECT_DELAYS_MS[Math.min(reconnectAttempts, RECONNECT_DELAYS_MS.length - 1)];
-  reconnectAttempts = Math.min(reconnectAttempts + 1, RECONNECT_DELAYS_MS.length - 1);
-  setStatus("disconnected", "Reconexão automática", `${reason} Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`);
-  ui.connect.disabled = false;
-  ui.connect.textContent = "TENTAR AGORA";
+  const delays = powerState === "waking" ? WAKE_RECONNECT_DELAYS_MS : RECONNECT_DELAYS_MS;
+  const delay = delays[Math.min(reconnectAttempts, delays.length - 1)];
+  reconnectAttempts = Math.min(reconnectAttempts + 1, delays.length - 1);
+  const waking = powerState === "waking";
+  setStatus(waking ? "connecting" : "disconnected",
+    waking ? "Ligando a TV" : "Reconexão automática",
+    waking
+      ? "A televisão ainda está iniciando. Nova tentativa automática em instantes."
+      : `${reason} Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`);
+  ui.connect.disabled = waking;
+  ui.connect.textContent = waking ? "LIGANDO..." : "TENTAR AGORA";
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     if (document.visibilityState !== "visible" || navigator.onLine === false) return;
-    if (!connected && !connecting && canAutoReconnect(ip)) {
+    if (!connected && !connecting && canAutoReconnect(ip) && powerState !== "off" && powerState !== "turningOff") {
       connectToTv({ automatic: true });
     }
   }, delay);
 }
 function tryAutoReconnect() {
   const ip = ui.ip.value.trim();
+  if (powerState === "off" || powerState === "turningOff") return;
   if (!canAutoReconnect(ip) || connected || connecting) return;
   clearReconnectTimer();
   connectToTv({ automatic: true });
@@ -185,6 +214,135 @@ function continueConnectionAfterGuide() {
   connectToTv();
 }
 
+function finishPowerOff() {
+  if (powerState !== "turningOff") return;
+  powerState = "off";
+  clearPowerOffTimer();
+  clearWakeRetryTimer();
+  clearReconnectTimer();
+  clearPowerActionPending();
+  if (connectionTimeout !== null) {
+    clearTimeout(connectionTimeout);
+    connectionTimeout = null;
+  }
+
+  const previousSocket = socket;
+  socket = null;
+  connected = false;
+  connecting = false;
+  closeAppControlSocket();
+  installedApps = [];
+  if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+    try { previousSocket.close(); } catch {}
+  }
+
+  ui.connect.disabled = false;
+  ui.connect.textContent = "LIGAR TV";
+  setStatus("disconnected", "TV em espera", "Toque em Power para ligar novamente.");
+}
+
+function failWakeSequence(label, detail) {
+  if (powerState !== "waking") return;
+  powerState = "idle";
+  clearWakeRetryTimer();
+  clearReconnectTimer();
+  clearPowerActionPending();
+  if (connectionTimeout !== null) {
+    clearTimeout(connectionTimeout);
+    connectionTimeout = null;
+  }
+
+  const previousSocket = socket;
+  socket = null;
+  connected = false;
+  connecting = false;
+  if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+    try { previousSocket.close(); } catch {}
+  }
+  ui.connect.disabled = false;
+  ui.connect.textContent = "TENTAR NOVAMENTE";
+  setStatus("error", label, detail);
+}
+
+function startWakeSequence() {
+  const nativeBridge = window.SamsungRemoteNative;
+  if (!nativeBridge || typeof nativeBridge.wakeTv !== "function") {
+    showToast("Para ligar a TV pelo controle, use a versão Android do Samsung Smart Remote.");
+    return;
+  }
+
+  const ip = ui.ip.value.trim();
+  if (!validIPv4(ip)) {
+    showToast("Informe um endereço IP válido para a TV.");
+    return;
+  }
+
+  clearReconnectTimer();
+  clearPowerOffTimer();
+  clearWakeRetryTimer();
+  if (connectionTimeout !== null) {
+    clearTimeout(connectionTimeout);
+    connectionTimeout = null;
+  }
+
+  const previousSocket = socket;
+  socket = null;
+  connected = false;
+  connecting = false;
+  if (previousSocket && previousSocket.readyState < WebSocket.CLOSING) {
+    try { previousSocket.close(); } catch {}
+  }
+  closeAppControlSocket();
+  installedApps = [];
+  denied = false;
+  powerState = "waking";
+  wakeAttempts = 0;
+  reconnectAttempts = 0;
+  ui.connect.disabled = true;
+  ui.connect.textContent = "LIGANDO...";
+  setStatus("connecting", "Ligando a TV", "Enviando o sinal de despertar...");
+
+  setPowerActionPending(WAKE_SEQUENCE_TIMEOUT_MS, () => {
+    failWakeSequence(
+      "TV não respondeu",
+      "Não foi possível despertar a televisão. Verifique se 'Ligar com dispositivo móvel' está ativado e se o celular está na mesma rede Wi-Fi."
+    );
+  });
+
+  const sendWakeBurst = () => {
+    if (powerState !== "waking" || connected) return;
+    let result = "error";
+    try {
+      nativeBridge.setTvIp(ip);
+      result = nativeBridge.wakeTv(ip);
+    } catch {}
+
+    if (result !== "sent") {
+      const messages = {
+        missing_mac: "Conecte à TV uma vez enquanto ela estiver ligada para salvar o MAC Wi-Fi.",
+        ip_mismatch: "O IP da TV mudou. Conecte novamente para atualizar os dados.",
+        invalid_ip: "O endereço IP da televisão é inválido.",
+        wifi_unavailable: "Conecte o celular à mesma rede Wi-Fi da televisão."
+      };
+      failWakeSequence("Não foi possível enviar o sinal", messages[result] || "Verifique a rede Wi-Fi e tente novamente.");
+      return;
+    }
+
+    wakeAttempts += 1;
+    if (wakeAttempts < MAX_WAKE_ATTEMPTS) {
+      wakeRetryTimer = setTimeout(sendWakeBurst, WAKE_RETRY_INTERVAL_MS);
+    }
+  };
+
+  sendWakeBurst();
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (powerState === "waking" && !connected && !connecting) {
+      connectToTv({ automatic: true });
+    }
+  }, 2500);
+}
+
 function sendKey(key) {
   if (key === "KEY_POWER" && powerActionPending) {
     showToast("Aguarde a televisão concluir a operação.");
@@ -192,38 +350,7 @@ function sendKey(key) {
   }
 
   if (key === "KEY_POWER" && (!connected || !socket || socket.readyState !== WebSocket.OPEN)) {
-    const nativeBridge = window.SamsungRemoteNative;
-    if (!nativeBridge || typeof nativeBridge.wakeTv !== "function") {
-      showToast("Para ligar a TV pelo controle, use a versão Android do Samsung Smart Remote.");
-      return;
-    }
-
-    const ip = ui.ip.value.trim();
-    try {
-      nativeBridge.setTvIp(ip);
-      const result = nativeBridge.wakeTv(ip);
-      if (result === "sent") {
-        setPowerActionPending(15000);
-        setStatus("connecting", "Ligando a TV", "Sinal de despertar enviado. Aguardando a televisão voltar à rede...");
-        showToast("Sinal enviado. Aguardando a TV ligar.", 5000);
-        clearReconnectTimer();
-        reconnectAttempts = 0;
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          if (!connected && !connecting) connectToTv({ automatic: true });
-        }, 2500);
-      } else if (result === "missing_mac") {
-        showToast("Conecte à TV uma vez enquanto ela estiver ligada. O aplicativo precisa salvar o MAC Wi-Fi para poder acordá-la.");
-      } else if (result === "ip_mismatch") {
-        showToast("O IP da TV mudou. Conecte à televisão novamente para atualizar os dados salvos.");
-      } else if (result === "invalid_ip") {
-        showToast("Informe um endereço IP válido para a televisão.");
-      } else {
-        showToast("Não foi possível enviar o sinal para ligar a TV. Verifique a rede Wi-Fi.");
-      }
-    } catch {
-      showToast("Não foi possível acessar a função de ligar a TV neste aparelho.");
-    }
+    startWakeSequence();
     return;
   }
 
@@ -232,21 +359,32 @@ function sendKey(key) {
     return;
   }
 
-  if (key === "KEY_POWER") setPowerActionPending(5000);
   const payload = {
     method: "ms.remote.control",
     params: { Cmd: "Click", DataOfCmd: key, Option: "false", TypeOfRemote: "SendRemoteKey" }
   };
   try {
+    if (key === "KEY_POWER") {
+      powerState = "turningOff";
+      clearWakeRetryTimer();
+      clearReconnectTimer();
+      setPowerActionPending(6500);
+    }
     socket.send(JSON.stringify(payload));
     ui.caption.textContent = key === "KEY_POWER"
       ? "Comando para desligar enviado"
       : `Comando enviado: ${key.replace("KEY_", "")}`;
     if (key === "KEY_POWER") {
-      setStatus("disconnected", "Desligando TV", "Aguardando a televisão entrar em modo de espera...");
+      setStatus("disconnected", "Desligando TV", "Comando enviado. Aguardando a televisão entrar em modo de espera...");
+      clearPowerOffTimer();
+      powerOffTimer = setTimeout(finishPowerOff, 4500);
     }
   } catch {
-    clearPowerActionPending();
+    if (key === "KEY_POWER") {
+      powerState = "idle";
+      clearPowerOffTimer();
+      clearPowerActionPending();
+    }
     setStatus("error", "Falha ao enviar", "A conexão com a TV foi interrompida.");
   }
 }
@@ -532,23 +670,32 @@ function connectToTv(options = {}) {
         clearCertificatePending(ip);
         ui.connect.textContent = "CONECTAR";
       }
-      setStatus("error",
-        previouslyAuthorized ? "TV indisponível" : socketOpened ? "Aguardando autorização" : certificateReady ? "Autorização pendente" : "Acesso à TV não liberado",
-        previouslyAuthorized
-          ? "A televisão não respondeu. O aplicativo tentará reconectar automaticamente."
-          : socketOpened || certificateReady
-            ? "A TV ainda não confirmou a autorização. Verifique a tela da televisão."
-            : "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais."
-      );
+
+      if (powerState === "waking" && previouslyAuthorized) {
+        setStatus("connecting", "Aguardando a TV ligar", "A televisão ainda está iniciando. O aplicativo continuará tentando automaticamente.");
+      } else if (previouslyAuthorized) {
+        setStatus("error", "TV indisponível", "A televisão não respondeu. O aplicativo tentará reconectar automaticamente.");
+      } else if (socketOpened || certificateReady) {
+        setStatus("error", "Aguardando autorização", "A TV ainda não confirmou a autorização. Verifique a tela da televisão.");
+      } else {
+        setStatus("error", "Acesso à TV não liberado", "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais.");
+      }
       currentSocket.close();
     }
-  }, automatic ? 12000 : 30000);
+  }, automatic && powerState === "waking" ? 8000 : automatic ? 12000 : 30000);
   socket.addEventListener("open", () => {
+    if (currentSocket !== socket) return;
     socketOpened = true;
     markCertificateReady(ip);
-    setStatus("connecting", "Aguardando autorização", "Se a TV mostrar a pergunta de conexão, escolha Permitir.");
+    const authorized = hasSavedAuthorization(ip);
+    setStatus("connecting",
+      authorized ? (powerState === "waking" ? "Aguardando a TV ligar" : "Conectando à TV") : "Aguardando autorização",
+      authorized
+        ? "Conexão estabelecida. Aguardando a resposta da televisão..."
+        : "Se a TV mostrar a pergunta de conexão, escolha Permitir.");
   });
   socket.addEventListener("message", event => {
+    if (currentSocket !== socket) return;
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     const eventName = message.event || "";
@@ -557,6 +704,9 @@ function connectToTv(options = {}) {
       clearTimeout(connectionTimeout);
       clearReconnectTimer();
       reconnectAttempts = 0;
+      powerState = "idle";
+      clearPowerOffTimer();
+      clearWakeRetryTimer();
       if (data.token) saveToken(ip, String(data.token));
       markAuthorized(ip);
       clearPowerActionPending();
@@ -584,6 +734,9 @@ function connectToTv(options = {}) {
       clearTimeout(connectionTimeout);
       clearReconnectTimer();
       reconnectAttempts = 0;
+      powerState = "idle";
+      clearWakeRetryTimer();
+      clearPowerActionPending();
       denied = true;
       connected = false;
       connecting = false;
@@ -593,8 +746,11 @@ function connectToTv(options = {}) {
     }
   });
   socket.addEventListener("error", () => {
+    if (currentSocket !== socket) return;
     if (!connected && !denied) {
-      if (!socketOpened && !isCertificateReady(ip)) {
+      if (powerState === "waking") {
+        setStatus("connecting", "Aguardando a TV ligar", "O sinal foi enviado. Aguardando a televisão voltar à rede...");
+      } else if (!socketOpened && !isCertificateReady(ip)) {
         clearCertificatePending(ip);
         ui.connect.disabled = false;
         ui.connect.textContent = "CONECTAR";
@@ -605,15 +761,31 @@ function connectToTv(options = {}) {
     }
   });
   socket.addEventListener("close", event => {
+    if (currentSocket !== socket) return;
     clearTimeout(connectionTimeout);
     const wasConnected = connected;
     connected = false;
     connecting = false;
+
+    if (powerState === "turningOff") {
+      finishPowerOff();
+      return;
+    }
+    if (powerState === "off") return;
+
     clearPowerActionPending();
     closeAppControlSocket();
     installedApps = [];
-    ui.connect.disabled = false;
 
+    if (powerState === "waking") {
+      ui.connect.disabled = true;
+      ui.connect.textContent = "LIGANDO...";
+      setStatus("connecting", "Aguardando a TV ligar", "A televisão ainda está iniciando. O aplicativo continuará tentando automaticamente.");
+      scheduleReconnect(ip, "A TV ainda não respondeu.");
+      return;
+    }
+
+    ui.connect.disabled = false;
     if (denied) {
       ui.connect.textContent = "TENTAR NOVAMENTE";
       return;

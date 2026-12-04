@@ -8,6 +8,7 @@ import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
@@ -195,13 +196,32 @@ public class MainActivity extends Activity {
         }
     }
 
-    private InetAddress getDirectedBroadcastAddress() {
+    private Network getWifiNetwork() {
+        ConnectivityManager connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivity == null) return null;
+
+        Network activeNetwork = connectivity.getActiveNetwork();
+        if (activeNetwork != null) {
+            NetworkCapabilities activeCapabilities = connectivity.getNetworkCapabilities(activeNetwork);
+            if (activeCapabilities != null && activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                return activeNetwork;
+            }
+        }
+
+        for (Network network : connectivity.getAllNetworks()) {
+            NetworkCapabilities capabilities = connectivity.getNetworkCapabilities(network);
+            if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                return network;
+            }
+        }
+        return null;
+    }
+
+    private InetAddress getDirectedBroadcastAddress(Network wifiNetwork) {
         try {
             ConnectivityManager connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (connectivity == null) return null;
-            Network activeNetwork = connectivity.getActiveNetwork();
-            if (activeNetwork == null) return null;
-            LinkProperties properties = connectivity.getLinkProperties(activeNetwork);
+            if (connectivity == null || wifiNetwork == null) return null;
+            LinkProperties properties = connectivity.getLinkProperties(wifiNetwork);
             if (properties == null) return null;
 
             for (LinkAddress linkAddress : properties.getLinkAddresses()) {
@@ -292,7 +312,9 @@ public class MainActivity extends Activity {
             if (!WakeOnLan.isValidMacAddress(mac)) return "missing_mac";
 
             try {
-                WakeOnLan.send(mac, ip, getDirectedBroadcastAddress());
+                Network wifiNetwork = getWifiNetwork();
+                if (wifiNetwork == null) return "wifi_unavailable";
+                WakeOnLan.send(mac, ip, getDirectedBroadcastAddress(wifiNetwork), wifiNetwork);
                 return "sent";
             } catch (Exception error) {
                 Log.e(TAG, "Falha ao enviar pacote Wake-on-LAN.", error);
