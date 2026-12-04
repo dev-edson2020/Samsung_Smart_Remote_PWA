@@ -48,6 +48,21 @@ jobs:
           path: ~/.android/debug.keystore
           key: samsung-smart-remote-debug-keystore-v1
 
+      - name: Create debug signing key when missing
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          test -f "$HOME/.android/debug.keystore"
+
       - name: Run unit tests and build APK
         run: gradle -p android-app testDebugUnitTest assembleDebug
 
