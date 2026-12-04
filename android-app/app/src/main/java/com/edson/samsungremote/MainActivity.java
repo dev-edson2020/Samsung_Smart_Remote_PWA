@@ -90,6 +90,18 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String host = uri.getHost();
+                if ("https".equalsIgnoreCase(uri.getScheme())
+                        && "appassets.androidplatform.net".equals(host)) return false;
+                if ("https".equalsIgnoreCase(uri.getScheme())
+                        && expectedTvIp.equals(host)
+                        && uri.getPort() == 8002) return false;
+                return true;
+            }
+
+            @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handleTvCertificateError(handler, error);
             }

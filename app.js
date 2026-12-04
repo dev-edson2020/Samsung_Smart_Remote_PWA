@@ -27,6 +27,21 @@ let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
 let connectedFeedbackTimer = null;
 let continueAfterCertificateGuide = false;
 let powerActionPending = false;
+let powerActionTimer = null;
+
+function setPowerActionPending(durationMs) {
+  powerActionPending = true;
+  clearTimeout(powerActionTimer);
+  powerActionTimer = setTimeout(() => {
+    powerActionPending = false;
+    powerActionTimer = null;
+  }, durationMs);
+}
+function clearPowerActionPending() {
+  powerActionPending = false;
+  clearTimeout(powerActionTimer);
+  powerActionTimer = null;
+}
 const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
@@ -184,7 +199,7 @@ function sendKey(key) {
       nativeBridge.setTvIp(ip);
       const result = nativeBridge.wakeTv(ip);
       if (result === "sent") {
-        powerActionPending = true;
+        setPowerActionPending(15000);
         setStatus("connecting", "Ligando a TV", "Sinal de despertar enviado. Aguardando a televisão voltar à rede...");
         showToast("Sinal enviado. Aguardando a TV ligar.", 5000);
         clearReconnectTimer();
@@ -213,7 +228,7 @@ function sendKey(key) {
     return;
   }
 
-  if (key === "KEY_POWER") powerActionPending = true;
+  if (key === "KEY_POWER") setPowerActionPending(5000);
   const payload = {
     method: "ms.remote.control",
     params: { Cmd: "Click", DataOfCmd: key, Option: "false", TypeOfRemote: "SendRemoteKey" }
@@ -227,7 +242,7 @@ function sendKey(key) {
       setStatus("disconnected", "Desligando TV", "Aguardando a televisão entrar em modo de espera...");
     }
   } catch {
-    powerActionPending = false;
+    clearPowerActionPending();
     setStatus("error", "Falha ao enviar", "A conexão com a TV foi interrompida.");
   }
 }
@@ -540,7 +555,7 @@ function connectToTv(options = {}) {
       reconnectAttempts = 0;
       if (data.token) saveToken(ip, String(data.token));
       markAuthorized(ip);
-      powerActionPending = false;
+      clearPowerActionPending();
       if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.rememberTv === "function") {
         window.SamsungRemoteNative.rememberTv(ip);
       }
@@ -590,7 +605,7 @@ function connectToTv(options = {}) {
     const wasConnected = connected;
     connected = false;
     connecting = false;
-    powerActionPending = false;
+    clearPowerActionPending();
     closeAppControlSocket();
     installedApps = [];
     ui.connect.disabled = false;

@@ -9,7 +9,7 @@ import org.junit.Test;
 public class WakeOnLanTest {
     @Test
     public void buildsStandardMagicPacketWithCorrectLengthAndHeader() {
-        byte[] packet = WakeOnLan.buildMagicPacket("44:5C:E9:6B:E5:49");
+        byte[] packet = WakeOnLan.buildMagicPacket("AA:BB:CC:DD:EE:FF");
         assertEquals(102, packet.length);
         for (int i = 0; i < 6; i++) assertEquals((byte) 0xFF, packet[i]);
     }
@@ -27,7 +27,7 @@ public class WakeOnLanTest {
 
     @Test
     public void validatesMacAddress() {
-        assertTrue(WakeOnLan.isValidMacAddress("44:5C:E9:6B:E5:49"));
+        assertTrue(WakeOnLan.isValidMacAddress("AA:BB:CC:DD:EE:FF"));
         assertTrue(WakeOnLan.isValidMacAddress("44-5C-E9-6B-E5-49"));
         assertFalse(WakeOnLan.isValidMacAddress("44:5C:E9:6B:E5"));
         assertFalse(WakeOnLan.isValidMacAddress("not-a-mac"));
