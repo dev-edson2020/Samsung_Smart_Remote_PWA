@@ -1,0 +1,307 @@
+package com.edson.samsungremote;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.SslCertificate;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebChromeClient;
+import android.util.Log;
+
+import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewClientCompat;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private static final String TAG = "SamsungSmartRemote";
+    private static final String PREFS = "samsung_remote_native";
+    private static final String PREF_TV_IP = "tv_ip";
+    private static final String PREF_TV_MAC_PREFIX = "tv_mac:";
+    private static final String PREF_CERT_PREFIX = "tv_cert_sha256:";
+
+    private WebView webView;
+    private SharedPreferences preferences;
+    private WebViewAssetLoader assetLoader;
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private volatile String expectedTvIp = "192.168.1.4";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        expectedTvIp = preferences.getString(PREF_TV_IP, "192.168.1.4");
+
+        getWindow().setStatusBarColor(android.graphics.Color.rgb(11, 13, 18));
+        getWindow().setNavigationBarColor(android.graphics.Color.rgb(11, 13, 18));
+
+        webView = new WebView(this);
+        setContentView(webView);
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+
+        assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+
+        webView.addJavascriptInterface(new RemoteBridge(), "SamsungRemoteNative");
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClientCompat() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handleTvCertificateError(handler, error);
+            }
+        });
+
+        webView.loadUrl("https://appassets.androidplatform.net/assets/public/index.html");
+    }
+
+    private void handleTvCertificateError(SslErrorHandler handler, SslError error) {
+        String host = null;
+        try {
+            host = Uri.parse(error.getUrl()).getHost();
+        } catch (Exception ignored) { }
+
+        if (host == null || !host.equals(expectedTvIp) || !isPrivateIpv4(host)) {
+            handler.cancel();
+            return;
+        }
+
+        String fingerprint = certificateFingerprint(error.getCertificate());
+        if (fingerprint == null) {
+            handler.cancel();
+            showCertificateMessage("Não foi possível identificar o certificado apresentado pela televisão. A conexão foi bloqueada.");
+            return;
+        }
+
+        String savedFingerprint = preferences.getString(PREF_CERT_PREFIX + host, null);
+        if (fingerprint.equals(savedFingerprint)) {
+            handler.proceed();
+            return;
+        }
+
+        if (savedFingerprint != null) {
+            handler.cancel();
+            showCertificateMessage("O certificado desta TV mudou. Por segurança, a conexão foi bloqueada. Revise a confiança do dispositivo antes de continuar.");
+            return;
+        }
+
+        final String tvHost = host;
+        final String certFingerprint = fingerprint;
+        runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                .setTitle("Confiar nesta televisão?")
+                .setMessage("O certificado HTTPS da TV " + tvHost + " é autoassinado. Confirme que este é o IP da sua Samsung e confira a impressão digital SHA-256:\n\n" + certFingerprint + "\n\nA confiança ficará salva somente para este IP e certificado.")
+                .setPositiveButton("Confiar nesta TV", (dialog, which) -> {
+                    preferences.edit().putString(PREF_CERT_PREFIX + tvHost, certFingerprint).apply();
+                    handler.proceed();
+                })
+                .setNegativeButton("Cancelar", (dialog, which) -> handler.cancel())
+                .setOnCancelListener(dialog -> handler.cancel())
+                .show());
+    }
+
+    private void showCertificateMessage(String message) {
+        runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                .setTitle("Conexão segura bloqueada")
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show());
+    }
+
+    private String certificateFingerprint(SslCertificate certificate) {
+        if (certificate == null) return null;
+        try {
+            Bundle state = SslCertificate.saveState(certificate);
+            if (state == null) return null;
+            byte[] der = state.getByteArray("x509-certificate");
+            if (der == null || der.length == 0) return null;
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(der);
+            StringBuilder result = new StringBuilder();
+            for (byte value : digest) result.append(String.format(Locale.US, "%02X", value & 0xFF));
+            return result.toString();
+        } catch (Exception error) {
+            Log.w(TAG, "Falha ao calcular fingerprint do certificado da TV.", error);
+            return null;
+        }
+    }
+
+    private boolean isPrivateIpv4(String value) {
+        if (value == null || !value.matches("^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$")) return false;
+        try {
+            String[] octets = value.split("\\.");
+            int a = Integer.parseInt(octets[0]);
+            int b = Integer.parseInt(octets[1]);
+            int c = Integer.parseInt(octets[2]);
+            int d = Integer.parseInt(octets[3]);
+            if (a > 255 || b > 255 || c > 255 || d > 255) return false;
+            return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private InetAddress getDirectedBroadcastAddress() {
+        try {
+            ConnectivityManager connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivity == null) return null;
+            Network activeNetwork = connectivity.getActiveNetwork();
+            if (activeNetwork == null) return null;
+            LinkProperties properties = connectivity.getLinkProperties(activeNetwork);
+            if (properties == null) return null;
+
+            for (LinkAddress linkAddress : properties.getLinkAddresses()) {
+                InetAddress address = linkAddress.getAddress();
+                if (!(address instanceof Inet4Address) || !isPrivateIpv4(address.getHostAddress())) continue;
+                int prefix = linkAddress.getPrefixLength();
+                if (prefix < 0 || prefix > 32) continue;
+                int ip = ByteBuffer.wrap(address.getAddress()).getInt();
+                int mask = prefix == 0 ? 0 : (int) (0xFFFFFFFFL << (32 - prefix));
+                int broadcast = (ip & mask) | ~mask;
+                return InetAddress.getByAddress(ByteBuffer.allocate(4).putInt(broadcast).array());
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Não foi possível calcular o broadcast da rede Wi-Fi.", error);
+        }
+        return null;
+    }
+
+    private String fetchTvWifiMac(String ip) throws Exception {
+        if (!isPrivateIpv4(ip)) throw new IllegalArgumentException("O IP da TV precisa pertencer a uma rede privada.");
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL("http://" + ip + ":8001/api/v2/");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(4000);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Accept", "application/json");
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IllegalStateException("A TV não retornou os dados de rede (HTTP " + status + ").");
+            }
+
+            StringBuilder body = new StringBuilder();
+            try (InputStream input = connection.getInputStream();
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) body.append(line);
+            }
+
+            JSONObject root = new JSONObject(body.toString());
+            JSONObject device = root.optJSONObject("device");
+            if (device == null) throw new IllegalStateException("A resposta da TV não contém os dados do dispositivo.");
+            String wifiMac = device.optString("wifiMac", "");
+            if (!WakeOnLan.isValidMacAddress(wifiMac)) {
+                throw new IllegalStateException("A TV não informou um endereço MAC Wi-Fi válido.");
+            }
+            return wifiMac.toUpperCase(Locale.US).replace('-', ':');
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private final class RemoteBridge {
+        @JavascriptInterface
+        public void setTvIp(String ip) {
+            if (!isPrivateIpv4(ip)) return;
+            expectedTvIp = ip;
+            preferences.edit().putString(PREF_TV_IP, ip).apply();
+        }
+
+        @JavascriptInterface
+        public void rememberTv(String ip) {
+            if (!isPrivateIpv4(ip)) return;
+            ioExecutor.execute(() -> {
+                try {
+                    String mac = fetchTvWifiMac(ip);
+                    preferences.edit()
+                            .putString(PREF_TV_IP, ip)
+                            .putString(PREF_TV_MAC_PREFIX + ip, mac)
+                            .apply();
+                    Log.i(TAG, "Endereço MAC Wi-Fi da TV salvo para uso no Wake-on-LAN.");
+                } catch (Exception error) {
+                    Log.w(TAG, "Não foi possível salvar o MAC Wi-Fi da TV nesta conexão.", error);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String wakeTv(String ip) {
+            if (!isPrivateIpv4(ip)) return "invalid_ip";
+            String savedIp = preferences.getString(PREF_TV_IP, null);
+            if (savedIp != null && !savedIp.equals(ip)) return "ip_mismatch";
+
+            String mac = preferences.getString(PREF_TV_MAC_PREFIX + ip, null);
+            if (!WakeOnLan.isValidMacAddress(mac)) return "missing_mac";
+
+            try {
+                WakeOnLan.send(mac, ip, getDirectedBroadcastAddress());
+                return "sent";
+            } catch (Exception error) {
+                Log.e(TAG, "Falha ao enviar pacote Wake-on-LAN.", error);
+                return "error";
+            }
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) webView.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.removeJavascriptInterface("SamsungRemoteNative");
+            webView.destroy();
+            webView = null;
+        }
+        ioExecutor.shutdownNow();
+        super.onDestroy();
+    }
+}

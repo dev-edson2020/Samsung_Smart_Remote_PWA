@@ -749,6 +749,7 @@ function setupInstall() {
   $("closeInstallDialogBottom").addEventListener("click", () => ui.installDialog.close());
 }
 function registerServiceWorker() {
+  if (window.SamsungRemoteNative) return; // O Android já leva os arquivos no pacote instalado.
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js").catch(() => console.warn("Modo offline indisponível."));
