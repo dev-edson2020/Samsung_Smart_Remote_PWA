@@ -32,6 +32,9 @@ function saveToken(ip, token) {
   if (!token) return;
   try { localStorage.setItem(tokenKey(ip), token); } catch {}
 }
+function clearToken(ip) {
+  try { localStorage.removeItem(tokenKey(ip)); } catch {}
+}
 function showToast(message, duration = 3000) {
   ui.toast.textContent = message;
   ui.toast.classList.add("show");
@@ -367,12 +370,37 @@ function connectToTv() {
       if (list.length) installedApps = list;
     } else if (eventName === "ms.channel.unauthorized") {
       clearTimeout(connectionTimeout);
-      denied = true;
       connected = false;
       connecting = false;
+
+      // Se a TV teve o aparelho removido da lista, o token local antigo deixa de valer.
+      // Apaga o token e refaz a conexão uma única vez, sem credencial, para a TV
+      // apresentar novamente a solicitação nativa de autorização.
+      if (token) {
+        clearToken(ip);
+        denied = true;
+        ui.connect.disabled = true;
+        ui.connect.textContent = "RENOVANDO...";
+        setStatus("connecting", "Renovando autorização", "A autorização anterior foi removida. Aguarde o pedido na televisão.");
+
+        currentSocket.addEventListener("close", () => {
+          if (socket !== currentSocket) return;
+          denied = false;
+          ui.connect.disabled = false;
+          connectToTv();
+        }, { once: true });
+        try { currentSocket.close(); } catch {
+          denied = false;
+          ui.connect.disabled = false;
+          ui.connect.textContent = "CONECTAR";
+        }
+        return;
+      }
+
+      denied = true;
       ui.connect.disabled = false;
       ui.connect.textContent = "TENTAR NOVAMENTE";
-      setStatus("error", "Autorização recusada", "A TV recusou a conexão. Confira a lista de dispositivos e tente novamente.");
+      setStatus("error", "A TV recusou o acesso", "Confirme Permitir na solicitação exibida pela televisão e tente novamente.");
     }
   });
   socket.addEventListener("error", () => {
