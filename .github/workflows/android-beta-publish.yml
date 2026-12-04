@@ -1,0 +1,54 @@
+name: Publish signed Android beta
+on:
+  push:
+    branches: [android-beta-publish]
+    paths: [".beta-release.json"]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: android-beta-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild and verify the already signed beta
+        shell: bash
+        run: |
+          set -euo pipefail
+          readarray -t info < <(python3 - <<'PY'
+          import base64, json, pathlib, re
+          v=json.loads(pathlib.Path('.beta-release.json').read_text())
+          patterns = ('[1-9][0-9]{0,14}', '[0-9a-f]{40}', '[1-9][0-9]{0,8}', '[0-9]{1,4}(?:\\.[0-9]{1,4}){2}', '[0-9a-f]{64}', '[0-9a-f]{64}')
+          values = [str(v[k]) for k in ('run','commit','code','version','input_sha','output_sha')]
+          if not all(re.fullmatch(p,s) for p,s in zip(patterns,values)):
+              raise SystemExit('Invalid release metadata')
+          patch=base64.b64decode(v['patch'],validate=True)
+          if not 0 < len(patch) < 65536: raise SystemExit('Invalid patch size')
+          pathlib.Path('beta.patch.zst').write_bytes(patch)
+          print(*values,sep='\n')
+          PY
+          )
+          test "${#info[@]}" = 6
+          run="${info[0]}"; commit="${info[1]}"; code="${info[2]}"; version="${info[3]}"
+          verified="$(gh run view "$run" --json conclusion,headBranch,headSha,event --jq '.conclusion + " " + .headBranch + " " + .headSha + " " + .event')"
+          test "$verified" = "success android-product $commit push"
+          gh run download "$run" --name Samsung-Smart-Remote-debug --dir ./unsigned-source
+          printf '%s  %s\n' "${info[4]}" unsigned-source/app-debug.apk | sha256sum -c
+          apk=Samsung-Remote-Teste.apk
+          zstd -q -d --patch-from unsigned-source/app-debug.apk beta.patch.zst -o "$apk"
+          printf '%s  %s\n' "${info[5]}" "$apk" | sha256sum -c
+          tools="$(find "${ANDROID_HOME:?}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk" > apk-signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 7e234b0cf2251823d244397e9d2f333d38a7e418a25490c4f1e98cda64f66c2c' apk-signature.txt
+          "$tools/aapt" dump badging "$apk" > apk-badging.txt
+          grep -Eq "^package: name='com\\.edson\\.samsungremote\\.teste\\.atualizavel' versionCode='$code' versionName='$version'" apk-badging.txt
+          tag="android-teste-${code}-v${version}"
+          gh release create "$tag" "$apk" --prerelease --target "$commit" \
+            --title "Samsung Remote Beta $version" \
+            --notes "Canal Android de testes. Se você já usa o Samsung Remote Beta, instale como atualização, sem desinstalar."
