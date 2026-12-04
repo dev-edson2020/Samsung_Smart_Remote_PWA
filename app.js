@@ -546,7 +546,7 @@ async function installApp() {
   deferredInstallPrompt = null;
 }
 function setupInstall() {
-  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches || window.navigator.standalone === true;
   // Do not advertise installation unless the browser explicitly says it is available.
   ui.install.hidden = true;
   if (!standalone) {
