@@ -42,6 +42,7 @@ jobs:
           gradle-version: "8.13"
 
       - name: Restore stable debug signing key
+        if: github.event_name == 'push'
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -51,6 +52,7 @@ jobs:
         run: gradle -p android-app testDebugUnitTest assembleDebug
 
       - name: Upload debug APK
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: Samsung-Smart-Remote-debug
