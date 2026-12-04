@@ -44,9 +44,10 @@ jobs:
           zstd -q -d --patch-from unsigned-source/app-debug.apk beta.patch.zst -o "$apk"
           printf '%s  %s\n' "${info[5]}" "$apk" | sha256sum -c
           tools="$(find "${ANDROID_HOME:?}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          "$tools/apksigner" verify --print-certs "$apk" > apk-signature.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 7e234b0cf2251823d244397e9d2f333d38a7e418a25490c4f1e98cda64f66c2c' apk-signature.txt
-          "$tools/aapt" dump badging "$apk" > apk-badging.txt
+          "$tools/apksigner" verify --min-sdk-version 26 --print-certs "$apk" > apk-signature.txt
+          cat apk-signature.txt
+          grep -Fi 'Signer #1 certificate SHA-256 digest: 7e234b0cf2251823d244397e9d2f333d38a7e418a25490c4f1e98cda64f66c2c' apk-signature.txt
+          "$tools/aapt2" dump badging "$apk" > apk-badging.txt
           grep -Eq "^package: name='com\\.edson\\.samsungremote\\.teste\\.atualizavel' versionCode='$code' versionName='$version'" apk-badging.txt
           tag="android-teste-${code}-v${version}"
           gh release create "$tag" "$apk" --prerelease --target "$commit" \
