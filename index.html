@@ -46,7 +46,7 @@
   <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
   <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
 
-  <p class="small-note">Na primeira conexão, permita o acesso à rede local quando o Chrome perguntar e confirme na TV.</p>
+  <p class="small-note">Na primeira conexão, siga as instruções que aparecem na tela para liberar o acesso à TV.</p>
 </section>
 <section class="panel desktop-only">
   <span class="eyebrow">ATALHOS</span><h2>Use também o teclado</h2>
@@ -90,7 +90,7 @@
   <div class="tv-name-row"><div class="tv-symbol">▣</div><div><h2>Samsung TU8000</h2><p>Smart TV • Tizen</p></div></div>
   <div class="divider"></div>
   <div class="info-row"><span>Rede</span><strong>Wi-Fi local</strong></div>
-  <div class="info-row"><span>Conexão segura</span><strong>8002 / WSS</strong></div>
+  <div class="info-row"><span>Porta segura</span><strong>8002 / WSS</strong></div>
   <div class="info-row"><span>Aplicativo</span><strong>Samsung Smart Remote</strong></div>
 </section>
 <section class="panel help-panel">
@@ -98,10 +98,12 @@
   <ol>
     <li>Deixe a TV e o celular/notebook conectados à mesma rede Wi-Fi.</li>
     <li>No controle, toque em <strong>Conectar</strong>.</li>
-    <li>Se o Chrome perguntar, toque em <strong>Permitir</strong> para acessar a rede local.</li>
+    <li>A página da TV abrirá automaticamente em outra aba.</li>
+    <li>No Chrome, toque em <strong>Avançado</strong> e depois em <strong>Acessar 192.168.1.4 (não seguro)</strong>.</li>
+    <li>Volte para o controle e toque em <strong>Já liberei o acesso — conectar</strong>.</li>
     <li>Quando a mensagem aparecer na televisão, escolha <strong>Permitir</strong>.</li>
   </ol>
-  <p class="small-note">A permissão do navegador é solicitada apenas no primeiro acesso.</p>
+  <p class="small-note">Você só precisa liberar o acesso uma vez neste aparelho.</p>
 </section>
 </aside>
 </main>
@@ -115,15 +117,42 @@
   <button class="dialog-close" id="closeInstallDialog" type="button" aria-label="Fechar">×</button>
   <span class="eyebrow">INSTALAR APLICATIVO</span><h2>Tenha o controle na tela inicial</h2>
   <div class="install-instructions">
-    <p><strong>Android (Chrome)</strong><br>Se aparece o nome do site e o endereço no topo, você ainda está no navegador. Abra o menu ⋮ e escolha <strong>Instalar app</strong>. Se aparecer <strong>Adicionar à tela inicial</strong>, avance e escolha <strong>Instalar</strong>, não “Criar atalho”.</p>
-    <p><strong>Depois de instalar</strong><br>Feche esta página e abra <strong>Samsung Smart Remote</strong> pelo ícone instalado na lista de aplicativos do celular. Não abra pelo link da Vercel nem pelo atalho antigo do navegador.</p>
+    <p><strong>Android (Chrome)</strong><br>Abra o menu ⋮ e toque em <strong>Adicionar à tela inicial</strong>. Se aparecerem opções, escolha <strong>Instalar app</strong>. O Chrome também pode criar um atalho.</p>
     <p><strong>iPhone / iPad (Safari)</strong><br>Toque em Compartilhar e escolha <strong>Adicionar à Tela de Início</strong>.</p>
     <p><strong>Notebook (Chrome / Edge)</strong><br>Use o ícone de instalação na barra de endereço ou o botão Instalar da página.</p>
   </div>
   <button class="primary-button full-button" id="closeInstallDialogBottom" type="button">ENTENDI</button>
 </div>
 </dialog>
-
-<script src="./app.js?v=33" defer></script>
+<dialog class="install-dialog connection-guide" id="firstConnectionDialog" aria-labelledby="firstConnectionTitle">
+  <div class="dialog-content">
+    <button class="dialog-close" id="closeFirstConnectionDialog" type="button" aria-label="Fechar">×</button>
+    <span class="eyebrow">CONFIGURAÇÃO ÚNICA</span>
+    <h2 id="firstConnectionTitle">Libere o acesso à sua TV</h2>
+    <p class="guide-intro">A página da TV será aberta automaticamente em outra aba. Siga os passos abaixo e depois volte para concluir.</p>
+    <p class="guide-open-status" id="guideOpenStatus" role="status" aria-live="polite">Abrindo a página da TV...</p>
+    <ol class="guide-steps">
+      <li>
+        <span class="guide-step-number">1</span>
+        <div><strong>Na página da TV</strong><p>Se aparecer “Sua conexão não é particular”, toque em <b>Avançado</b>.</p></div>
+      </li>
+      <li>
+        <span class="guide-step-number">2</span>
+        <div><strong>Na tela “Sua conexão não é particular”</strong><p>Toque em <b>Avançado</b> e depois em <b id="certificateTarget">Acessar 192.168.1.4 (não seguro)</b>.</p></div>
+      </li>
+      <li>
+        <span class="guide-step-number">3</span>
+        <div><strong>Volte para o Samsung Smart Remote</strong><p>Retorne a esta tela e toque em <b>JÁ LIBEREI O ACESSO — CONECTAR</b>.</p></div>
+      </li>
+      <li>
+        <span class="guide-step-number">4</span>
+        <div><strong>Confirme na televisão</strong><p>Quando a TV mostrar o pedido de conexão, escolha <b>Permitir</b>.</p></div>
+      </li>
+    </ol>
+    <button class="guide-continue-button" id="continueConnectionButton" type="button">JÁ LIBEREI O ACESSO — CONECTAR</button>
+    <p class="guide-note">Você só precisa fazer isso uma vez neste aparelho.</p>
+  </div>
+</dialog>
+<script src="./app.js?v=27" defer></script>
 </body>
 </html>
