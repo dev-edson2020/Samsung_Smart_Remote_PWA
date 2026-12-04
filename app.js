@@ -67,26 +67,57 @@ const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
 const WAKE_RECONNECT_DELAYS_MS = [1500, 2500, 3500, 5000];
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
-function authorizedKey(ip) { return `samsung-smart-remote-authorized:${ip}`; }
 function hasSavedAuthorization(ip) {
-  if (getToken(ip)) return true;
-  try { return localStorage.getItem(authorizedKey(ip)) === "1"; } catch { return false; }
-}
-function markAuthorized(ip) {
-  try { localStorage.setItem(authorizedKey(ip), "1"); } catch {}
+  return Boolean(getToken(ip));
 }
 function getToken(ip) {
-  try { return localStorage.getItem(tokenKey(ip)) || ""; } catch { return ""; }
+  try {
+    const localToken = localStorage.getItem(tokenKey(ip));
+    if (localToken) return localToken;
+  } catch {}
+
+  const nativeBridge = window.SamsungRemoteNative;
+  if (nativeBridge && typeof nativeBridge.getTvToken === "function") {
+    try {
+      const nativeToken = String(nativeBridge.getTvToken(ip) || "").trim();
+      if (nativeToken) {
+        try { localStorage.setItem(tokenKey(ip), nativeToken); } catch {}
+        return nativeToken;
+      }
+    } catch {}
+  }
+  return "";
 }
 function saveToken(ip, token) {
-  if (!token) return;
-  try { localStorage.setItem(tokenKey(ip), token); } catch {}
+  const normalizedToken = String(token || "").trim();
+  if (!normalizedToken || normalizedToken.length > 2048) return;
+  try { localStorage.setItem(tokenKey(ip), normalizedToken); } catch {}
+
+  const nativeBridge = window.SamsungRemoteNative;
+  if (nativeBridge && typeof nativeBridge.saveTvToken === "function") {
+    try { nativeBridge.saveTvToken(ip, normalizedToken); } catch {}
+  }
+}
+function clearToken(ip) {
+  try { localStorage.removeItem(tokenKey(ip)); } catch {}
+  const nativeBridge = window.SamsungRemoteNative;
+  if (nativeBridge && typeof nativeBridge.clearTvToken === "function") {
+    try { nativeBridge.clearTvToken(ip); } catch {}
+  }
 }
 function certificateReadyKey(ip) { return `samsung-smart-remote-cert-ready:${ip}`; }
 function certificatePendingKey(ip) { return `samsung-smart-remote-cert-pending:${ip}`; }
 function isCertificateReady(ip) {
   if (getToken(ip)) return true;
-  try { return localStorage.getItem(certificateReadyKey(ip)) === "1"; } catch { return false; }
+  try {
+    if (localStorage.getItem(certificateReadyKey(ip)) === "1") return true;
+  } catch {}
+
+  const nativeBridge = window.SamsungRemoteNative;
+  if (nativeBridge && typeof nativeBridge.isTvCertificateTrusted === "function") {
+    try { return nativeBridge.isTvCertificateTrusted(ip) === true; } catch {}
+  }
+  return false;
 }
 function isCertificatePending(ip) {
   try { return localStorage.getItem(certificatePendingKey(ip)) === "1"; } catch { return false; }
@@ -151,7 +182,12 @@ function closeConnectionPanel() {
   const column = $("connectionColumn");
   const settingsButton = $("mobileSettings");
   if (column) column.classList.remove("connection-open");
-  if (settingsButton) settingsButton.setAttribute("aria-expanded", "false");
+  if (settingsButton) {
+    settingsButton.setAttribute("aria-expanded", "false");
+    settingsButton.setAttribute("aria-label", "Abrir status da conexão");
+    settingsButton.title = "Status da conexão";
+  }
+  ui.ip.blur();
 }
 function setStatus(state, label, detail) {
   clearTimeout(connectedFeedbackTimer);
@@ -167,13 +203,14 @@ function setStatus(state, label, detail) {
   if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
 
   if (state === "connected") {
-    // Fecha o teclado e mantém o status disponível no painel de conexão.
     ui.ip.blur();
+    ui.connect.disabled = true;
+    ui.connect.textContent = "CONECTADO";
     connectedFeedbackTimer = setTimeout(() => {
-      ui.badge.classList.add("connection-feedback-hidden");
       ui.detail.classList.add("connection-feedback-hidden");
+      closeConnectionPanel();
       if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
-    }, 2000);
+    }, 1600);
   }
 }
 function validIPv4(value) {
@@ -614,7 +651,7 @@ function connectToTv(options = {}) {
   // Na primeira conexão, mostrar instruções claras antes de abrir a página de segurança.
   const skipCertificateGuide = continueAfterCertificateGuide;
   continueAfterCertificateGuide = false;
-  if (!isCertificateReady(ip) && !skipCertificateGuide) {
+  if (!isCertificateReady(ip) && !skipCertificateGuide && !window.SamsungRemoteNative) {
     if (automatic) {
       setStatus("error", "Primeira conexão necessária", "Toque em Conectar para concluir a autorização inicial da televisão.");
       return;
@@ -708,7 +745,9 @@ function connectToTv(options = {}) {
       clearPowerOffTimer();
       clearWakeRetryTimer();
       if (data.token) saveToken(ip, String(data.token));
-      markAuthorized(ip);
+      if (!hasSavedAuthorization(ip)) {
+        console.warn("A TV conectou, mas não forneceu um token reutilizável para este aplicativo.");
+      }
       clearPowerActionPending();
       if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.rememberTv === "function") {
         window.SamsungRemoteNative.rememberTv(ip);
@@ -716,7 +755,7 @@ function connectToTv(options = {}) {
       connected = true;
       connecting = false;
       denied = false;
-      ui.connect.disabled = false;
+      ui.connect.disabled = true;
       ui.connect.textContent = "CONECTADO";
       setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
       ui.caption.textContent = "Toque ou clique nos botões do controle";
@@ -733,6 +772,7 @@ function connectToTv(options = {}) {
     } else if (eventName === "ms.channel.unauthorized") {
       clearTimeout(connectionTimeout);
       clearReconnectTimer();
+      clearToken(ip);
       reconnectAttempts = 0;
       powerState = "idle";
       clearWakeRetryTimer();
@@ -754,7 +794,11 @@ function connectToTv(options = {}) {
         clearCertificatePending(ip);
         ui.connect.disabled = false;
         ui.connect.textContent = "CONECTAR";
-        setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
+        setStatus("error",
+          window.SamsungRemoteNative ? "Confiança da TV pendente" : "Acesso à TV não liberado",
+          window.SamsungRemoteNative
+            ? "Toque em Conectar novamente e confirme a confiança no certificado da televisão."
+            : "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
       } else {
         setStatus("disconnected", "Conexão interrompida", "O aplicativo tentará reconectar automaticamente.");
       }
@@ -794,7 +838,11 @@ function connectToTv(options = {}) {
     if (!isCertificateReady(ip)) {
       if (!socketOpened) clearCertificatePending(ip);
       ui.connect.textContent = "CONECTAR";
-      setStatus("error", "Acesso à TV não liberado", "Conclua a liberação inicial e depois volte para conectar à televisão.");
+      setStatus("error",
+        window.SamsungRemoteNative ? "Confiança da TV pendente" : "Acesso à TV não liberado",
+        window.SamsungRemoteNative
+          ? "Toque em Conectar e confirme a confiança no certificado quando o Android solicitar."
+          : "Conclua a liberação inicial e depois volte para conectar à televisão.");
       return;
     }
 
@@ -891,9 +939,20 @@ function setupDigitalRemote() {
   const toggle = $("mobileSettings");
   toggle.addEventListener("click", () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";
-    toggle.setAttribute("aria-expanded", String(open));
-    $("connectionColumn").classList.toggle("connection-open", open);
-    if (open) ui.ip.focus();
+    if (!open) {
+      closeConnectionPanel();
+      return;
+    }
+
+    $("connectionColumn").classList.add("connection-open");
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-label", "Fechar status da conexão");
+    toggle.title = "Fechar status da conexão";
+    ui.ip.blur();
+
+    ui.state.classList.remove("connection-feedback-hidden");
+    if (connected) ui.detail.classList.add("connection-feedback-hidden");
+    else ui.detail.classList.remove("connection-feedback-hidden");
   });
 }
 
@@ -958,6 +1017,7 @@ function init() {
     clearReconnectTimer();
     reconnectAttempts = 0;
     updateCertificateLink();
+    ui.connect.disabled = false;
     ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "CONTINUAR CONEXÃO" : "CONECTAR";
   });
   if (isCertificatePending(ui.ip.value.trim())) {

@@ -63,6 +63,9 @@ jobs:
           fi
           test -f "$HOME/.android/debug.keystore"
 
+      - name: Validate JavaScript syntax
+        run: node --check app.js
+
       - name: Run unit tests and build APK
         run: gradle -p android-app testDebugUnitTest assembleDebug
 

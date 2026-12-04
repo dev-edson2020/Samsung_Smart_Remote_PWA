@@ -28,7 +28,7 @@
  .app-shell{position:relative;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
  .topbar{min-height:38px}.brand-icon{width:30px;height:30px}.top-actions{gap:8px}.connection-indicator{font-size:9px;max-width:130px}.connection-indicator span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .mobile-settings{display:grid!important;place-items:center;order:3;width:36px;height:36px;border:1px solid #333b50;border-radius:50%;background:#1b1e2b;color:#dbe2f3;cursor:pointer}.mobile-settings svg,.digital-btn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.mobile-settings[aria-expanded=true]{border-color:#9388f8;color:#c3baff}.install-button{order:2;min-height:34px}.connection-indicator{order:1}
- .workspace{position:relative;flex:1;display:flex;min-height:0;padding:8px 0 0;gap:0}.remote-stage{display:none}.connection-column{display:none;position:absolute;z-index:10;top:4px;right:0;width:min(100%,390px);padding:16px;border:1px solid #394052;border-radius:16px;background:#171a25;box-shadow:0 16px 36px #000a}.connection-column.connection-open{display:block}.connection-panel .field-label{display:block;grid-column:1/-1;margin-bottom:8px}.connection-panel .status-detail{grid-column:1/-1;margin:10px 0 8px;font-size:12px}.connection-panel .certificate-link{grid-column:1/-1;grid-row:auto;white-space:normal;margin:2px 0 0;font-size:12px}.connection-panel .small-note{display:block;grid-column:1/-1;margin-top:10px;font-size:12px}
+ .workspace{position:relative;flex:1;display:flex;min-height:0;padding:8px 0 0;gap:0}.remote-stage{display:none}.connection-column{display:none;position:absolute;z-index:10;top:4px;right:0;width:min(100%,390px);max-height:min(60dvh,420px);overflow-y:auto;overscroll-behavior:contain;padding:16px;border:1px solid #394052;border-radius:16px;background:#171a25;box-shadow:0 16px 36px #000a}.connection-column.connection-open{display:block}.connection-panel .field-label{display:block;grid-column:1/-1;margin-bottom:8px}.connection-panel .status-detail{grid-column:1/-1;margin:10px 0 8px;font-size:12px}.connection-panel .certificate-link{grid-column:1/-1;grid-row:auto;white-space:normal;margin:2px 0 0;font-size:12px}.connection-panel .small-note{display:block;grid-column:1/-1;margin-top:10px;font-size:12px}
   .connection-column.connection-open.tv-connected .connection-panel .panel-heading,
   .connection-column.connection-open.tv-connected .connection-panel h1,
   .connection-column.connection-open.tv-connected .connection-panel .panel-description,
@@ -951,7 +951,7 @@
   .guide-continue-button { min-height:46px; font-size:11px; }
 }
 
-/* Aviso de conexão bem-sucedida: aparece por 2 segundos e some sem encerrar a conexão. */
+/* Feedback temporário: o status compacto permanece no topo; o painel fecha após conectar. */
 .connection-feedback-hidden {
   display:none !important;
 }

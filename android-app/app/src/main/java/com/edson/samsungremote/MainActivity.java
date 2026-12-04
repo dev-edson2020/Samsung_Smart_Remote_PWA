@@ -286,6 +286,34 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getTvToken(String ip) {
+            if (!isPrivateIpv4(ip)) return "";
+            String token = preferences.getString(TvTokenStore.preferenceKey(ip), "");
+            return TvTokenStore.isValid(token) ? token : "";
+        }
+
+        @JavascriptInterface
+        public void saveTvToken(String ip, String token) {
+            if (!isPrivateIpv4(ip)) return;
+            String normalized = TvTokenStore.normalize(token);
+            if (normalized == null) return;
+            preferences.edit().putString(TvTokenStore.preferenceKey(ip), normalized).apply();
+        }
+
+        @JavascriptInterface
+        public void clearTvToken(String ip) {
+            if (!isPrivateIpv4(ip)) return;
+            preferences.edit().remove(TvTokenStore.preferenceKey(ip)).apply();
+        }
+
+        @JavascriptInterface
+        public boolean isTvCertificateTrusted(String ip) {
+            if (!isPrivateIpv4(ip)) return false;
+            String fingerprint = preferences.getString(PREF_CERT_PREFIX + ip, null);
+            return fingerprint != null && !fingerprint.isEmpty();
+        }
+
+        @JavascriptInterface
         public void rememberTv(String ip) {
             if (!isPrivateIpv4(ip)) return;
             ioExecutor.execute(() -> {
