@@ -6,7 +6,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TestAppUpdatesTest {
-    private static JSONObject release(int code, String version) {
+    private static JSONObject release(int code, String version) throws Exception {
         String tag = "android-teste-" + code + "-v" + version;
         String name = "Samsung-Remote-Teste.apk";
         return new JSONObject()
@@ -16,7 +16,7 @@ public class TestAppUpdatesTest {
                                 + tag + "/" + name)));
     }
 
-    @Test public void onlyNewerBetaVersionsAppear() {
+    @Test public void onlyNewerBetaVersionsAppear() throws Exception {
         assertNull(TestAppUpdates.newest(new JSONArray().put(release(8, "1.0.7")).put(release(7, "1.0.6")), 8));
         var update = TestAppUpdates.newest(new JSONArray().put(release(9, "1.0.8")).put(release(12, "1.1.1"))
                 .put(release(10, "1.0.9")), 8);
@@ -25,7 +25,7 @@ public class TestAppUpdatesTest {
         assertTrue(update.downloadUrl().endsWith("/android-teste-12-v1.1.1/Samsung-Remote-Teste.apk"));
     }
 
-    @Test public void rejectsDraftsNonBetaAndWrongFiles() {
+    @Test public void rejectsDraftsNonBetaAndWrongFiles() throws Exception {
         var list = new JSONArray().put(release(9, "1.0.8").put("draft", true))
                 .put(release(10, "1.0.9").put("prerelease", false))
                 .put(release(11, "1.1.0").put("assets", new JSONArray()))
@@ -33,7 +33,7 @@ public class TestAppUpdatesTest {
         assertNull(TestAppUpdates.newest(list, 8));
     }
 
-    @Test public void rejectsUntrustedAssetUrl() {
+    @Test public void rejectsUntrustedAssetUrl() throws Exception {
         var bad = release(9, "1.0.8");
         bad.getJSONArray("assets").getJSONObject(0).put("browser_download_url", "https://example.org/fake.apk");
         assertNull(TestAppUpdates.newest(new JSONArray().put(bad), 8));
