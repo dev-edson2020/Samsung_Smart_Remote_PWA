@@ -12,7 +12,7 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
-import android.webkit.SslCertificate;
+import android.net.http.SslCertificate;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
