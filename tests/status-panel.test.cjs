@@ -163,3 +163,17 @@ test('wake socket failure still respects the overall timeout', () => {
   assert.equal(t.status(), 'TV não respondeu');
   assert.equal(t.opened(), false);
 });
+
+test('TV permission instruction appears only while pairing without a saved token', () => {
+  const t = setup();
+  t.connect();
+  t.sockets[0].open();
+  assert.equal(t.status(), 'Aguardando autorização');
+  assert.equal(t.node('statusDetail').textContent, 'Se a TV pedir acesso, selecione Permitir.');
+  t.sockets[0].pair();
+  t.sockets[0].close();
+  t.advance(2000);
+  t.sockets[1].open();
+  assert.equal(t.status(), 'Conectando à TV');
+  assert.doesNotMatch(t.node('statusDetail').textContent, /Permitir/);
+});

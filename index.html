@@ -46,7 +46,6 @@
   <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
   <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
 
-  <p class="small-note">Na primeira conexão, siga as instruções que aparecem na tela para liberar o acesso à TV.</p>
 </section>
 <section class="panel desktop-only">
   <span class="eyebrow">ATALHOS</span><h2>Use também o teclado</h2>
@@ -94,16 +93,11 @@
   <div class="info-row"><span>Aplicativo</span><strong>Samsung Smart Remote</strong></div>
 </section>
 <section class="panel help-panel">
-  <span class="eyebrow">PRIMEIRO ACESSO</span><h2>Se não conectar</h2>
+  <span class="eyebrow">AJUDA</span><h2>Se não conectar</h2>
   <ol>
-    <li>Deixe a TV e o celular/notebook conectados à mesma rede Wi-Fi.</li>
-    <li>No controle, toque em <strong>Conectar</strong>.</li>
-    <li>A página da TV abrirá automaticamente em outra aba.</li>
-    <li>No Chrome, toque em <strong>Avançado</strong> e depois em <strong>Acessar 192.168.1.4 (não seguro)</strong>.</li>
-    <li>Volte para o controle e toque em <strong>Já liberei o acesso — conectar</strong>.</li>
-    <li>Quando a mensagem aparecer na televisão, escolha <strong>Permitir</strong>.</li>
+    <li>Use a mesma rede Wi-Fi da TV.</li>
+    <li>Confira o IP da TV e toque em <strong>Conectar</strong>.</li>
   </ol>
-  <p class="small-note">Você só precisa liberar o acesso uma vez neste aparelho.</p>
 </section>
 </aside>
 </main>
@@ -127,32 +121,21 @@
 <dialog class="install-dialog connection-guide" id="firstConnectionDialog" aria-labelledby="firstConnectionTitle">
   <div class="dialog-content">
     <button class="dialog-close" id="closeFirstConnectionDialog" type="button" aria-label="Fechar">×</button>
-    <span class="eyebrow">CONFIGURAÇÃO ÚNICA</span>
-    <h2 id="firstConnectionTitle">Libere o acesso à sua TV</h2>
-    <p class="guide-intro">A página da TV será aberta automaticamente em outra aba. Siga os passos abaixo e depois volte para concluir.</p>
+    <h2 id="firstConnectionTitle">Primeiro acesso à TV</h2>
     <p class="guide-open-status" id="guideOpenStatus" role="status" aria-live="polite">Abrindo a página da TV...</p>
     <ol class="guide-steps">
       <li>
         <span class="guide-step-number">1</span>
-        <div><strong>Na página da TV</strong><p>Se aparecer “Sua conexão não é particular”, toque em <b>Avançado</b>.</p></div>
+        <div><strong>Na aba da TV</strong><p>Confira se o IP é o da sua TV. Se aparecer um aviso, toque em <b>Avançado</b> e depois em <b id="certificateTarget">Acessar 192.168.1.4 (não seguro)</b>.</p></div>
       </li>
       <li>
         <span class="guide-step-number">2</span>
-        <div><strong>Na tela “Sua conexão não é particular”</strong><p>Toque em <b>Avançado</b> e depois em <b id="certificateTarget">Acessar 192.168.1.4 (não seguro)</b>.</p></div>
-      </li>
-      <li>
-        <span class="guide-step-number">3</span>
-        <div><strong>Volte para o Samsung Smart Remote</strong><p>Retorne a esta tela e toque em <b>JÁ LIBEREI O ACESSO — CONECTAR</b>.</p></div>
-      </li>
-      <li>
-        <span class="guide-step-number">4</span>
-        <div><strong>Confirme na televisão</strong><p>Quando a TV mostrar o pedido de conexão, escolha <b>Permitir</b>.</p></div>
+        <div><strong>Volte ao controle e toque em Continuar.</strong></div>
       </li>
     </ol>
-    <button class="guide-continue-button" id="continueConnectionButton" type="button">JÁ LIBEREI O ACESSO — CONECTAR</button>
-    <p class="guide-note">Você só precisa fazer isso uma vez neste aparelho.</p>
+    <button class="guide-continue-button" id="continueConnectionButton" type="button">Continuar</button>
   </div>
 </dialog>
-<script src="./app.js?v=33" defer></script>
+<script src="./app.js?v=34" defer></script>
 </body>
 </html>

@@ -258,7 +258,7 @@ function showFirstConnectionGuide(ip) {
   const openStatus = $("guideOpenStatus");
   if (window.SamsungRemoteNative) {
     if (openStatus) {
-      openStatus.textContent = "O Android solicitará a confiança no certificado local da TV uma única vez. Depois, confirme Permitir na tela da televisão.";
+      openStatus.textContent = "Confirme a confiança no Android, se solicitado.";
     }
   } else {
     let pageOpened = false;
@@ -268,8 +268,8 @@ function showFirstConnectionGuide(ip) {
     } catch {}
     if (openStatus) {
       openStatus.textContent = pageOpened
-        ? "A página da TV foi aberta em outra aba do Chrome. Depois de liberar o acesso, volte para esta tela."
-        : "O navegador pode ter bloqueado a nova aba. Permita pop-ups para este aplicativo e toque em Conectar novamente.";
+        ? "A página da TV abriu em outra aba."
+        : "Se a aba não abriu, permita pop-ups e tente de novo.";
     }
   }
   if (!ui.firstConnectionDialog.open) ui.firstConnectionDialog.showModal();
@@ -685,14 +685,14 @@ function connectToTv(options = {}) {
   continueAfterCertificateGuide = false;
   if (!isCertificateReady(ip) && !skipCertificateGuide && !window.SamsungRemoteNative) {
     if (automatic) {
-      setStatus("error", "Primeira conexão necessária", "Toque em Conectar para concluir a autorização inicial da televisão.");
+      setStatus("error", "Primeira conexão necessária", "Toque em Conectar para liberar o acesso.");
       return;
     }
     try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
     setCertificatePending(ip);
     ui.connect.disabled = false;
     ui.connect.textContent = "CONTINUAR CONEXÃO";
-    setStatus("connecting", "Primeiro acesso à TV", "A página da TV será aberta automaticamente. Siga as instruções e depois volte para continuar.");
+    setStatus("connecting", "Primeiro acesso à TV", "Siga o aviso na tela.");
     showFirstConnectionGuide(ip);
     return;
   }
@@ -725,7 +725,7 @@ function connectToTv(options = {}) {
     if (automatic) {
       scheduleReconnect(ip, "Não foi possível iniciar a conexão com a TV.");
     } else {
-      setStatus("error", "Não foi possível conectar", "Confira o IP e tente novamente. Na primeira conexão, o app abrirá a etapa de segurança automaticamente.");
+      setStatus("error", "Não foi possível conectar", "Confira o IP e tente novamente.");
     }
     return;
   }
@@ -745,7 +745,7 @@ function connectToTv(options = {}) {
       } else if (previouslyAuthorized) {
         setStatus("error", "TV indisponível", "A televisão não respondeu. O aplicativo tentará reconectar automaticamente.");
       } else if (socketOpened || certificateReady) {
-        setStatus("error", "Aguardando autorização", "A TV ainda não confirmou a autorização. Verifique a tela da televisão.");
+        setStatus("error", "Aguardando autorização", "Confira a tela da TV.");
       } else {
         setStatus("error", "Acesso à TV não liberado", "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais.");
       }
@@ -761,7 +761,7 @@ function connectToTv(options = {}) {
       authorized ? (powerState === "waking" ? "Aguardando a TV ligar" : "Conectando à TV") : "Aguardando autorização",
       authorized
         ? "Conexão estabelecida. Aguardando a resposta da televisão..."
-        : "Se a TV mostrar a pergunta de conexão, escolha Permitir.");
+        : "Se a TV pedir acesso, selecione Permitir.");
   });
   socket.addEventListener("message", event => {
     if (currentSocket !== socket) return;
@@ -829,8 +829,8 @@ function connectToTv(options = {}) {
         setStatus("error",
           window.SamsungRemoteNative ? "Confiança da TV pendente" : "Acesso à TV não liberado",
           window.SamsungRemoteNative
-            ? "Toque em Conectar novamente e confirme a confiança no certificado da televisão."
-            : "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
+            ? "Toque em Conectar e confirme no Android."
+            : "Toque em Conectar para repetir a liberação.");
       } else {
         setStatus("disconnected", "Conexão interrompida", "O aplicativo tentará reconectar automaticamente.");
       }
@@ -873,14 +873,14 @@ function connectToTv(options = {}) {
       setStatus("error",
         window.SamsungRemoteNative ? "Confiança da TV pendente" : "Acesso à TV não liberado",
         window.SamsungRemoteNative
-          ? "Toque em Conectar e confirme a confiança no certificado quando o Android solicitar."
+          ? "Toque em Conectar e confirme no Android."
           : "Conclua a liberação inicial e depois volte para conectar à televisão.");
       return;
     }
 
     if (!hasSavedAuthorization(ip)) {
       ui.connect.textContent = "TENTAR NOVAMENTE";
-      setStatus("error", "Autorização pendente", "A TV ainda não confirmou o acesso. Verifique a tela da televisão e tente novamente.");
+      setStatus("error", "Autorização pendente", "Confira a tela da TV e tente novamente.");
       return;
     }
 
@@ -1062,7 +1062,7 @@ function init() {
   });
   if (isCertificatePending(ui.ip.value.trim())) {
     ui.connect.textContent = "CONTINUAR CONEXÃO";
-    setStatus("connecting", "Primeiro acesso à TV", "Toque em Conectar para ver novamente os passos de liberação.");
+    setStatus("connecting", "Primeiro acesso à TV", "Toque em Conectar para continuar.");
   }
   ui.connect.addEventListener("click", () => connectToTv());
   $("closeFirstConnectionDialog").addEventListener("click", () => ui.firstConnectionDialog.close());
