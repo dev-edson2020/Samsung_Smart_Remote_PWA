@@ -128,7 +128,7 @@ function ensureAppControlSocket(ip) {
 
     const params = new URLSearchParams();
     params.set("name", btoa(APP_NAME));
-    const url = `ws://${ip}:8001/api/v2?${params.toString()}`;
+    const url = `wss://${ip}:8002/api/v2?${params.toString()}`;
 
     let control;
     try {
@@ -314,7 +314,7 @@ function connectToTv() {
   params.set("name", btoa(APP_NAME));
   const token = getToken(ip);
   if (token) params.set("token", token);
-  const url = `ws://${ip}:8001/api/v2/channels/samsung.remote.control?${params.toString()}`;
+  const url = `wss://${ip}:8002/api/v2/channels/samsung.remote.control?${params.toString()}`;
 
   let socketOpened = false;
   try { socket = new WebSocket(url); }
