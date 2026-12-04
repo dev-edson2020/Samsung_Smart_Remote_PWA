@@ -34,7 +34,6 @@ let powerState = "idle"; // idle | turningOff | off | waking
 let powerOffTimer = null;
 let wakeRetryTimer = null;
 let wakeAttempts = 0;
-let wakeIpPowerSent = false;
 let wakeTrace = null;
 let standbyLink = null, wakeReuseTimer = null;
 let wakeProbeTarget = null, wakeProbeTimer = null, wakeProbeSeq = 0, wakeProbeRequest = 0;
@@ -376,15 +375,16 @@ window.receiveTvPowerState = (request, state) => {
   }
   target.firstOn = false;
   if (state === "standby" && wakeTrace) wakeTrace.sawStandby = true;
-  if (state === "standby" && !wakeIpPowerSent) {
-    // One explicit on command is safe if the TV wakes meanwhile; never send the toggle here.
-    wakeIpPowerSent = true;
+  if (state === "standby" && !target.powerOnAttempted && !wakeTrace.sentFreshPowerOn) {
+    // The old socket may still accept writes locally while the TV is disconnecting.
+    target.powerOnAttempted = true;
     try {
       target.socket.send(JSON.stringify({
         method: "ms.remote.control",
         params: { Cmd: "Click", DataOfCmd: "KEY_POWERON", Option: "false", TypeOfRemote: "SendRemoteKey" }
       }));
-      if (wakeTrace) wakeTrace.sentIpPowerOn = true;
+      if (target.reused) wakeTrace.sentReusedPowerOn = true;
+      else wakeTrace.sentFreshPowerOn = true;
     } catch {}
   }
   setStatus("connecting", "Aguardando a TV ligar",
@@ -463,7 +463,7 @@ function failWakeSequence(label, detail) {
   setStatus("error", label, "Veja abaixo o diagnóstico da última tentativa de ligar.");
 }
 
-function startWakeSequence() {
+function startWakeSequence(previewMs) {
   const nativeBridge = window.SamsungRemoteNative;
   if (!nativeBridge || typeof nativeBridge.wakeTv !== "function") {
     showToast("Para ligar a TV pelo controle, use a versão Android do Samsung Smart Remote.");
@@ -499,8 +499,8 @@ function startWakeSequence() {
   denied = false;
   powerState = "waking";
   wakeAttempts = 0;
-  wakeIpPowerSent = false;
-  wakeTrace = { sent: 0, samsungSent: 0, rejections: 0, authenticated: false, sawStandby: false, sawOn: false, sentIpPowerOn: false, reused };
+  wakeTrace = { sent: 0, samsungSent: 0, rejections: 0, opened: false, authenticated: false,
+    sawStandby: false, sawOn: false, sentReusedPowerOn: false, sentFreshPowerOn: false, reused };
   reconnectAttempts = 0;
   ui.connect.disabled = true;
   ui.connect.textContent = "LIGANDO...";
@@ -510,13 +510,15 @@ function startWakeSequence() {
     const report = [
       `Sinal de rede: ${wakeTrace.sent}/${wakeAttempts} envios.`,
       `Sinal Samsung por Wi-Fi: ${wakeTrace.samsungSent}/${wakeAttempts} envios.`,
+      wakeTrace.reused ? "Conexão anterior reutilizada." : "",
       wakeTrace.authenticated ? "A TV aceitou uma nova conexão."
-        : wakeTrace.reused ? "A conexão anterior foi reutilizada, sem confirmação de uma nova."
-          : "A TV não confirmou a conexão.",
+        : wakeTrace.opened ? "Novo WebSocket aberto, sem confirmação de autorização."
+          : "Nenhum novo WebSocket abriu.",
       wakeTrace.rejections ? "A autorização foi recusada durante a tentativa." : "",
       wakeTrace.sawOn ? "A TV informou que ligou, mas não confirmou." :
-        (wakeTrace.sawStandby ? "A TV informou modo de espera." : ""),
-      wakeTrace.sentIpPowerOn ? "Comando de ligar por IP enviado." : ""
+        (wakeTrace.sawStandby ? "A TV informou modo de espera." : "Sem estado de energia informado."),
+      wakeTrace.sentReusedPowerOn ? "Comando de ligar enviado pelo canal anterior." : "",
+      wakeTrace.sentFreshPowerOn ? "Comando de ligar enviado pelo novo canal." : ""
     ].filter(Boolean).join(" ");
     failWakeSequence("Ligação da TV não confirmada", report);
   };
@@ -556,10 +558,18 @@ function startWakeSequence() {
     if (wakeAttempts < MAX_WAKE_ATTEMPTS) {
       wakeRetryTimer = setTimeout(sendWakeBurst, WAKE_RETRY_INTERVAL_MS);
     }
+    if (wakeAttempts === 1 && !reused) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (powerState === "waking" && !connected && !connecting) {
+          connectToTv({ automatic: true });
+        }
+      }, WAKE_FIRST_CONNECT_DELAY_MS);
+    }
   };
 
   if (reused) {
-    const link = { ip, socket: previousSocket };
+    const link = { ip, socket: previousSocket, reused: true };
     wakeProbeTarget = link;
     // A stale control channel must not block a fresh connection.
     wakeReuseTimer = setTimeout(() => {
@@ -573,17 +583,11 @@ function startWakeSequence() {
     readWakePower(link);
   }
 
-  sendWakeBurst();
-  if (powerState !== "waking" || reused) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    if (powerState === "waking" && !connected && !connecting) {
-      connectToTv({ automatic: true });
-    }
-  }, WAKE_FIRST_CONNECT_DELAY_MS);
+  if (previewMs) wakeRetryTimer = setTimeout(sendWakeBurst, previewMs);
+  else sendWakeBurst();
 }
 
-function sendKey(key) {
+function sendKey(key, previewMs = 0) {
   if (key === "KEY_POWER" && powerActionPending) {
     showToast("Aguarde a televisão concluir a operação.");
     return;
@@ -591,13 +595,9 @@ function sendKey(key) {
 
   if (key === "KEY_POWER") closeConnectionPanel();
 
-  if (key === "KEY_POWER" && (!connected || !socket || socket.readyState !== WebSocket.OPEN)) {
-    startWakeSequence();
-    return;
-  }
-
   if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
-    showToast("Conecte-se à TV antes de usar o controle.");
+    if (key === "KEY_POWER") startWakeSequence(previewMs);
+    else showToast("Conecte-se à TV antes de usar o controle.");
     return;
   }
 
@@ -968,6 +968,7 @@ function connectToTv(options = {}) {
     socketOpened = true;
     markCertificateReady(ip);
     if (powerState === "waking") {
+      wakeTrace.opened = true;
       clearTimeout(connectionTimeout);
       connectionTimeout = setTimeout(onConnectionTimeout, WAKE_HANDSHAKE_TIMEOUT_MS);
     }
@@ -988,7 +989,7 @@ function connectToTv(options = {}) {
       const authorization = tokenFromChannelConnect(data);
       if (authorization) saveToken(ip, authorization);
       if (powerState === "waking") {
-        wakeTrace.authenticated = true;
+        if (!wakeProbeTarget?.reused) wakeTrace.authenticated = true;
         clearTimeout(connectionTimeout);
         if (wakeProbeTarget?.socket !== currentSocket) {
           wakeProbeTarget = { ip, socket: currentSocket };
@@ -1169,8 +1170,8 @@ function setupDigitalRemote() {
         clearTimeout(powerPressTimers.get(button));
         button.classList.add("power-pressed");
         powerPressTimers.set(button, setTimeout(() => button.classList.remove("power-pressed"), POWER_PRESS_EFFECT_MS));
-        // Give the touch feedback a frame to render before calling the Android network bridge.
-        setTimeout(() => sendKey("KEY_POWER"), POWER_PRESS_PREVIEW_MS);
+        // Decide at touch time. Only the blocking Android wake burst needs to wait for feedback.
+        sendKey("KEY_POWER", POWER_PRESS_PREVIEW_MS);
       } else {
         button.dataset.app ? launchApp(button.dataset.app) : sendKey(button.dataset.key);
       }

@@ -481,3 +481,82 @@ test('wake keeps going when Samsung Wi-Fi reports sending and preserves per-rout
   assert.match(report, /Sinal Samsung por Wi-Fi: 2\/4 envios/);
   assert.equal(t.status(), 'Ligação da TV não confirmada');
 });
+
+for (const handoff of ['timeout', 'close']) {
+  test(`standby on a fresh authenticated channel after ${handoff} gets its own explicit Power On`, () => {
+    const t = setup({initialPower: null, wakeResult: 'sent_both'});
+    const old = t.paired('saved');
+    const keys = socket => socket.sent.filter(m => m.method === 'ms.remote.control').map(m => m.params.DataOfCmd);
+    t.power(); t.advance(4500); t.power();
+    t.reportPower('standby'); t.advance(3000); t.reportPower('standby');
+    assert.deepEqual(keys(old), ['KEY_POWER', 'KEY_POWERON']);
+    if (handoff === 'close') {
+      old.close(); t.advance(1500);
+    } else {
+      t.advance(9000);
+    }
+    const fresh = t.sockets.at(-1);
+    assert.notEqual(fresh, old);
+    assert.equal(new URL(fresh.url).searchParams.get('token'), 'saved');
+    fresh.open();
+    assert.deepEqual(keys(fresh), []);
+    fresh.pair('saved');
+    t.reportPower('standby'); t.advance(3000); t.reportPower('standby');
+    assert.deepEqual(keys(fresh), ['KEY_POWERON']);
+    assert.equal(t.status(), 'Aguardando a TV ligar');
+    t.advance(3000); t.reportPower('on'); t.advance(1500); t.reportPower('on');
+    assert.equal(t.status(), 'Conectado à TV');
+  });
+}
+
+test('Power touched during wake confirmation cannot turn the TV off when the preview ends', () => {
+  const t = setup({initialPower: null});
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(700);
+  const fresh = t.sockets.at(-1);
+  fresh.open(); fresh.pair(); t.reportPower('on'); t.advance(1500);
+  t.powerControl.fire('pointerdown', {pointerType: 'touch', preventDefault() {}});
+  t.reportPower('on'); t.advance(90);
+  assert.deepEqual(fresh.sent.filter(m => m.method === 'ms.remote.control'), []);
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('Power touched while reconnecting cannot become an off command during touch feedback', () => {
+  const t = setup();
+  t.connect();
+  const channel = t.sockets.at(-1);
+  channel.open();
+  t.powerControl.fire('pointerdown', {pointerType: 'touch', preventDefault() {}});
+  channel.pair(); t.advance(90);
+  assert.deepEqual(channel.sent.filter(m => m.method === 'ms.remote.control'), []);
+  assert.equal(t.wakes, 1);
+  assert.equal(t.status(), 'Ligando a TV');
+});
+
+test('a touch while turning off stays blocked even if standby starts during touch feedback', () => {
+  const t = setup();
+  const old = t.paired();
+  t.power();
+  t.powerControl.fire('pointerdown', {pointerType: 'touch', preventDefault() {}});
+  old.close(); t.advance(90);
+  assert.equal(t.wakes, 0);
+  assert.equal(t.status(), 'TV em espera');
+});
+
+test('after prolonged standby, four native sends and an open WebSocket cannot confirm power', () => {
+  const t = setup({initialPower: null, wakeResult: 'sent_both'});
+  const old = t.paired('saved');
+  t.power(); t.advance(4500); old.close(); t.advance(6 * 60 * 60 * 1000);
+  assert.equal(t.sockets.length, 1);
+  t.power(); t.advance(700);
+  const fresh = t.sockets.at(-1);
+  assert.equal(new URL(fresh.url).searchParams.get('token'), 'saved');
+  fresh.open(); t.advance(120000);
+  assert.equal(t.wakes, 4);
+  assert.equal(t.powerRequests.length, 0);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  const report = t.node('lastWakeReportText').textContent;
+  assert.match(report, /Sinal Samsung por Wi-Fi: 4\/4/);
+  assert.match(report, /WebSocket aberto, sem confirmação de autorização/);
+  assert.match(report, /Sem estado de energia informado/);
+});
