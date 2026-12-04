@@ -299,15 +299,15 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private String fetchTvWifiMac(String ip) throws Exception {
+    private JSONObject fetchTvDevice(String ip, int timeoutMs) throws Exception {
         if (!isPrivateIpv4(ip)) throw new IllegalArgumentException("O IP da TV precisa pertencer a uma rede privada.");
         HttpURLConnection connection = null;
         try {
             URL url = new URL("http://" + ip + ":8001/api/v2/");
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
-            connection.setConnectTimeout(4000);
-            connection.setReadTimeout(4000);
+            connection.setConnectTimeout(timeoutMs);
+            connection.setReadTimeout(timeoutMs);
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
@@ -320,23 +320,51 @@ public class MainActivity extends Activity {
             try (InputStream input = connection.getInputStream();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(input, java.nio.charset.StandardCharsets.UTF_8))) {
                 String line;
-                while ((line = reader.readLine()) != null) body.append(line);
+                while ((line = reader.readLine()) != null) {
+                    if (body.length() + line.length() > 262144) throw new IllegalStateException("Resposta da TV muito grande.");
+                    body.append(line);
+                }
             }
 
             JSONObject root = new JSONObject(body.toString());
             JSONObject device = root.optJSONObject("device");
             if (device == null) throw new IllegalStateException("A resposta da TV não contém os dados do dispositivo.");
-            String wifiMac = device.optString("wifiMac", "");
-            if (!WakeOnLan.isValidMacAddress(wifiMac)) {
-                throw new IllegalStateException("A TV não informou um endereço MAC Wi-Fi válido.");
-            }
-            return wifiMac.toUpperCase(Locale.US).replace('-', ':');
+            return device;
         } finally {
             if (connection != null) connection.disconnect();
         }
     }
 
+    private String fetchTvWifiMac(String ip) throws Exception {
+        String mac = fetchTvDevice(ip, 4000).optString("wifiMac", "");
+        if (!WakeOnLan.isValidMacAddress(mac)) {
+            throw new IllegalStateException("A TV não informou um endereço MAC Wi-Fi válido.");
+        }
+        return mac.toUpperCase(Locale.US).replace('-', ':');
+    }
+
     private final class RemoteBridge {
+        @JavascriptInterface
+        public void requestTvPowerState(String ip, int request) {
+            if (!isPrivateIpv4(ip) || !ip.equals(expectedTvIp) || request <= 0) return;
+            ioExecutor.execute(() -> {
+                String state = "unknown";
+                try {
+                    String value = fetchTvDevice(ip, 2200).optString("PowerState", "").trim().toLowerCase(Locale.US);
+                    if ("on".equals(value)) state = "on";
+                    if ("off".equals(value) || "standby".equals(value)) state = "standby";
+                } catch (Exception ignored) { }
+                final String result = state;
+                runOnUiThread(() -> {
+                    WebView active = webView;
+                    if (active == null || !ip.equals(expectedTvIp)) return;
+                    active.evaluateJavascript(
+                            "typeof window.receiveTvPowerState === 'function' && window.receiveTvPowerState("
+                                    + request + "," + JSONObject.quote(result) + ")", null);
+                });
+            });
+        }
+
         @JavascriptInterface
         public void setTvIp(String ip) {
             if (!isPrivateIpv4(ip)) return;

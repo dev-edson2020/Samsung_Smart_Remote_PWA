@@ -5,9 +5,10 @@ const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
 assert.match(source, /\ninit\(\);\s*$/);
 
-function setup({wakeResult = 'sent'} = {}) {
+function setup({wakeResult = 'sent', initialPower = 'on'} = {}) {
   const nodes = new Map(), timers = new Map(), sockets = [], local = new Map();
   let timerId = 0, now = 0, wakes = 0;
+  const powerRequests = [];
 
   function node(id) {
     if (!nodes.has(id)) {
@@ -48,7 +49,12 @@ function setup({wakeResult = 'sent'} = {}) {
   ctx.window = ctx;
   ctx.matchMedia = () => ({ matches: false });
   ctx.isSecureContext = true;
-  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return wakeResult; } };
+  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return wakeResult; },
+    requestTvPowerState(ip, id) {
+      powerRequests.push({ip, id});
+      if (initialPower) ctx.receiveTvPowerState(id, initialPower);
+    }
+  };
   vm.runInContext(source.replace(/\ninit\(\);\s*$/, '') + '\nsetupDigitalRemote();', ctx);
   const button = node('mobileSettings'), panel = node('connectionColumn');
   const advance = ms => {
@@ -62,6 +68,8 @@ function setup({wakeResult = 'sent'} = {}) {
   };
 
   return { button, panel, advance, node, sockets, get wakes() { return wakes; },
+    reportPower: (state, id = powerRequests.at(-1)?.id) => ctx.receiveTvPowerState(id, state),
+    powerRequests,
     opened: () => panel.classList.contains('connection-open'),
     status: () => node('statusText').textContent,
     confirm: () => panel.classList.contains('connection-confirming'),
@@ -188,7 +196,7 @@ test('an explicit wake retries even if the previously paired TV did not issue a 
   assert.equal(t.status(), 'Conectado à TV');
 });
 
-test('an unanswered wake has a clear, non-final message before regular reconnection resumes', () => {
+test('an unanswered wake has a clear, non-final message and allows manual reconnection', () => {
   const t = setup();
   const original = t.paired();
   t.power(); original.close(); t.power();
@@ -199,6 +207,8 @@ test('an unanswered wake has a clear, non-final message before regular reconnect
   assert.equal(t.node('connectCta').hidden, false);
   assert.equal(t.opened(), false);
   t.advance(30000);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  t.connect();
   assert.equal(t.status(), 'Conectando');
   t.sockets.at(-1).open();
   t.sockets.at(-1).pair();
@@ -217,4 +227,47 @@ test('TV permission instruction appears only while pairing without a saved token
   t.sockets[1].open();
   assert.equal(t.status(), 'Conectando à TV');
   assert.doesNotMatch(t.node('statusDetail').textContent, /Permitir/);
+});
+
+test('a standby handshake cannot cancel Wake-on-LAN or report connected before power is on', () => {
+  const t = setup({initialPower: null});
+  const original = t.paired();
+  t.power(); original.close(); t.power();
+  t.advance(2500);
+  const standby = t.sockets.at(-1);
+  standby.open(); standby.pair();
+  t.reportPower('standby');
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  assert.match(t.node('statusDetail').textContent, /ainda está em espera/);
+  assert.equal(t.node('connectCta').hidden, true);
+  t.advance(3000);
+  assert.equal(t.wakes, 2);
+  assert.equal(t.powerRequests.length, 2);
+  t.reportPower('standby');
+  assert.deepEqual(standby.sent.filter(x => x.method === 'ms.remote.control')
+    .map(x => x.params.DataOfCmd), ['KEY_POWERON']);
+  t.advance(3000);
+  t.reportPower('on');
+  assert.equal(t.status(), 'Conectado à TV');
+  t.advance(120000);
+  assert.equal(t.wakes, 3);
+});
+
+test('missing and late power replies cannot report that the TV woke', () => {
+  const t = setup({initialPower: null});
+  const original = t.paired();
+  t.power(); original.close(); t.power(); t.advance(2500);
+  const standby = t.sockets.at(-1);
+  standby.open(); standby.pair();
+  const first = t.powerRequests.at(-1).id;
+  t.advance(8500);
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  assert.equal(standby.sent.filter(x => x.method === 'ms.remote.control').length, 0);
+  t.reportPower('on', first);
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  t.advance(109000);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  t.reportPower('on');
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  assert.equal(t.node('connectCta').hidden, false);
 });
