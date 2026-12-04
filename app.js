@@ -190,6 +190,7 @@ function closeConnectionPanel() {
   ui.ip.blur();
 }
 function setStatus(state, label, detail) {
+  const wasConnected = ui.badge.dataset.state === "connected";
   clearTimeout(connectedFeedbackTimer);
   [ui.badge, ui.state, ui.detail].forEach(element => element.classList.remove("connection-feedback-hidden"));
 
@@ -206,10 +207,10 @@ function setStatus(state, label, detail) {
     ui.ip.blur();
     ui.connect.disabled = true;
     ui.connect.textContent = "CONECTADO";
+    if (!wasConnected) closeConnectionPanel();
+    if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
     connectedFeedbackTimer = setTimeout(() => {
       ui.detail.classList.add("connection-feedback-hidden");
-      closeConnectionPanel();
-      if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
     }, 1600);
   }
 }

@@ -66,6 +66,9 @@ jobs:
       - name: Validate JavaScript syntax
         run: node --check app.js
 
+      - name: Run connection panel tests
+        run: node --test tests/status-panel.test.cjs
+
       - name: Run unit tests and build APK
         run: gradle -p android-app testDebugUnitTest assembleDebug
 
