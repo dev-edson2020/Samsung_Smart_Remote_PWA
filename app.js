@@ -29,6 +29,14 @@ let continueAfterCertificateGuide = false;
 const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
+function authorizedKey(ip) { return `samsung-smart-remote-authorized:${ip}`; }
+function hasSavedAuthorization(ip) {
+  if (getToken(ip)) return true;
+  try { return localStorage.getItem(authorizedKey(ip)) === "1"; } catch { return false; }
+}
+function markAuthorized(ip) {
+  try { localStorage.setItem(authorizedKey(ip), "1"); } catch {}
+}
 function getToken(ip) {
   try { return localStorage.getItem(tokenKey(ip)) || ""; } catch { return ""; }
 }
@@ -62,7 +70,7 @@ function clearReconnectTimer() {
   }
 }
 function canAutoReconnect(ip) {
-  return validIPv4(ip) && isCertificateReady(ip) && !denied;
+  return validIPv4(ip) && isCertificateReady(ip) && hasSavedAuthorization(ip) && !denied;
 }
 function scheduleReconnect(ip, reason = "A TV não está disponível.") {
   if (!canAutoReconnect(ip)) return;
@@ -443,17 +451,18 @@ function connectToTv(options = {}) {
   const currentSocket = socket;
   connectionTimeout = setTimeout(() => {
     if (currentSocket === socket && !connected) {
-      const previouslyAuthorized = isCertificateReady(ip);
-      if (!socketOpened && !previouslyAuthorized) {
+      const previouslyAuthorized = hasSavedAuthorization(ip);
+      const certificateReady = isCertificateReady(ip);
+      if (!socketOpened && !certificateReady) {
         clearCertificatePending(ip);
         ui.connect.textContent = "CONECTAR";
       }
       setStatus("error",
-        socketOpened ? "Tempo de conexão esgotado" : previouslyAuthorized ? "TV indisponível" : "Acesso à TV não liberado",
-        socketOpened
-          ? "A TV não respondeu. Confira se ela está ligada e escolha Permitir se aparecer o pedido."
-          : previouslyAuthorized
-            ? "A televisão não respondeu. O aplicativo tentará reconectar automaticamente."
+        previouslyAuthorized ? "TV indisponível" : socketOpened ? "Aguardando autorização" : certificateReady ? "Autorização pendente" : "Acesso à TV não liberado",
+        previouslyAuthorized
+          ? "A televisão não respondeu. O aplicativo tentará reconectar automaticamente."
+          : socketOpened || certificateReady
+            ? "A TV ainda não confirmou a autorização. Verifique a tela da televisão."
             : "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais."
       );
       currentSocket.close();
@@ -474,6 +483,7 @@ function connectToTv(options = {}) {
       clearReconnectTimer();
       reconnectAttempts = 0;
       if (data.token) saveToken(ip, String(data.token));
+      markAuthorized(ip);
       connected = true;
       connecting = false;
       denied = false;
@@ -533,6 +543,12 @@ function connectToTv(options = {}) {
       if (!socketOpened) clearCertificatePending(ip);
       ui.connect.textContent = "CONECTAR";
       setStatus("error", "Acesso à TV não liberado", "Conclua a liberação inicial e depois volte para conectar à televisão.");
+      return;
+    }
+
+    if (!hasSavedAuthorization(ip)) {
+      ui.connect.textContent = "TENTAR NOVAMENTE";
+      setStatus("error", "Autorização pendente", "A TV ainda não confirmou o acesso. Verifique a tela da televisão e tente novamente.");
       return;
     }
 
@@ -683,6 +699,8 @@ function init() {
   catch { ui.ip.value = DEFAULT_TV_IP; }
   updateCertificateLink();
   ui.ip.addEventListener("input", () => {
+    clearReconnectTimer();
+    reconnectAttempts = 0;
     updateCertificateLink();
     ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "CONTINUAR CONEXÃO" : "CONECTAR";
   });
@@ -714,7 +732,7 @@ function init() {
     tryAutoReconnect();
   });
 
-  if (isCertificateReady(ui.ip.value.trim())) {
+  if (canAutoReconnect(ui.ip.value.trim())) {
     setStatus("connecting", "Conectando à sua TV", "Iniciando conexão automática...");
     window.setTimeout(tryAutoReconnect, 0);
   }
