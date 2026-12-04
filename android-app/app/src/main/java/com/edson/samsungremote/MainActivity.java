@@ -3,6 +3,8 @@ package com.edson.samsungremote;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
@@ -12,6 +14,8 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.widget.Toast;
 import android.webkit.JavascriptInterface;
 import android.net.http.SslCertificate;
 // A Samsung TV usa certificado autoassinado no endpoint WSS local.
@@ -52,6 +56,11 @@ public class MainActivity extends Activity {
     private SharedPreferences preferences;
     private WebViewAssetLoader assetLoader;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
+    private long lastUpdateCheck = -1;
+    private int promptedUpdateCode;
+    private boolean foreground;
+    private TestAppUpdates.Update availableUpdate;
     private volatile String expectedTvIp = "192.168.1.4";
 
     @Override
@@ -110,6 +119,56 @@ public class MainActivity extends Activity {
         });
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/public/index.html");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (!BuildConfig.APPLICATION_ID.endsWith(".teste.atualizavel")) return;
+        offerUpdateIfReady();
+        long now = SystemClock.elapsedRealtime();
+        if (lastUpdateCheck >= 0 && now - lastUpdateCheck < 15 * 60 * 1000L) return;
+        lastUpdateCheck = now;
+        updateExecutor.execute(() -> {
+            try {
+                TestAppUpdates.Update update = TestAppUpdates.check(BuildConfig.VERSION_CODE);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    availableUpdate = update;
+                    offerUpdateIfReady();
+                });
+            } catch (Exception failure) {
+                Log.d(TAG, "Não foi possível consultar versões de teste.", failure);
+            }
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        super.onPause();
+    }
+
+    private void offerUpdateIfReady() {
+        TestAppUpdates.Update update = availableUpdate;
+        if (!foreground || isFinishing() || isDestroyed() || update == null
+                || update.code() <= promptedUpdateCode) return;
+        promptedUpdateCode = update.code();
+        new AlertDialog.Builder(this)
+                .setTitle("Atualização disponível")
+                .setMessage("A versão " + update.version()
+                        + " está pronta. Baixe e confirme Atualizar no Android. Não desinstale o app.")
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Atualizar", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl())));
+                    } catch (ActivityNotFoundException failure) {
+                        Toast.makeText(this, "Não encontrei um navegador para baixar a atualização.", Toast.LENGTH_LONG).show();
+                        promptedUpdateCode = 0;
+                    }
+                })
+                .show();
     }
 
     private void handleTvCertificateError(SslErrorHandler handler, SslError error) {
@@ -375,6 +434,7 @@ public class MainActivity extends Activity {
             webView = null;
         }
         ioExecutor.shutdownNow();
+        updateExecutor.shutdownNow();
         super.onDestroy();
     }
 }

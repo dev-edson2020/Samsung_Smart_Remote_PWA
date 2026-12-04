@@ -9,12 +9,12 @@ android {
         applicationId "com.edson.samsungremote"
         minSdk 26
         targetSdk 36
-        versionCode 7
-        versionName "1.0.6"
+        versionCode 8
+        versionName "1.0.7"
     }
     buildTypes {
         debug {
-            applicationIdSuffix ".teste"
+            applicationIdSuffix ".teste.atualizavel"
         }
     }
     compileOptions {
@@ -25,6 +25,7 @@ android {
 dependencies {
     implementation "androidx.webkit:webkit:1.13.0"
     testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20240303"
 }
 tasks.register("syncWebAssets", Copy) {
     from(rootProject.projectDir.parentFile) {
