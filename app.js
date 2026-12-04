@@ -546,7 +546,7 @@ async function installApp() {
   deferredInstallPrompt = null;
 }
 function setupInstall() {
-  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches || window.navigator.standalone === true;
   // Keep the install action visible in browser tabs/custom tabs; hide only inside the installed app.
   ui.install.hidden = standalone;
   if (!standalone) {
