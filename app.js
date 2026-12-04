@@ -14,8 +14,6 @@ const ui = {
   state: $("connectionState"), status: $("statusText"), detail: $("statusDetail"),
   layer: $("hotspotLayer"), caption: $("remoteCaption"),
   install: $("installButton"), toast: $("toast"), installDialog: $("installDialog"),
-  firstConnectionDialog: $("firstConnectionDialog"),
-  continueConnectionButton: $("continueConnectionButton")
 };
 
 let socket = null, connected = false, connecting = false, denied = false;
@@ -25,7 +23,6 @@ let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
 let connectedFeedbackTimer = null;
-let continueAfterCertificateGuide = false;
 
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
 function getToken(ip) {
@@ -34,25 +31,6 @@ function getToken(ip) {
 function saveToken(ip, token) {
   if (!token) return;
   try { localStorage.setItem(tokenKey(ip), token); } catch {}
-}
-function certificateReadyKey(ip) { return `samsung-smart-remote-cert-ready:${ip}`; }
-function certificatePendingKey(ip) { return `samsung-smart-remote-cert-pending:${ip}`; }
-function isCertificateReady(ip) {
-  if (getToken(ip)) return true;
-  try { return localStorage.getItem(certificateReadyKey(ip)) === "1"; } catch { return false; }
-}
-function isCertificatePending(ip) {
-  try { return localStorage.getItem(certificatePendingKey(ip)) === "1"; } catch { return false; }
-}
-function setCertificatePending(ip) {
-  try { localStorage.setItem(certificatePendingKey(ip), "1"); } catch {}
-}
-function clearCertificatePending(ip) {
-  try { localStorage.removeItem(certificatePendingKey(ip)); } catch {}
-}
-function markCertificateReady(ip) {
-  try { localStorage.setItem(certificateReadyKey(ip), "1"); } catch {}
-  clearCertificatePending(ip);
 }
 function showToast(message, duration = 3000) {
   ui.toast.textContent = message;
@@ -80,7 +58,6 @@ function setStatus(state, label, detail) {
   if (state === "connected") {
     connectedFeedbackTimer = setTimeout(() => {
       [ui.badge, ui.state, ui.detail].forEach(element => element.classList.add("connection-feedback-hidden"));
-      if (ui.firstConnectionDialog.open) ui.firstConnectionDialog.close();
       closeConnectionPanel();
     }, 2000);
   }
@@ -89,37 +66,6 @@ function validIPv4(value) {
   const p = value.split(".");
   return p.length === 4 && p.every(v => /^\d{1,3}$/.test(v) && Number(v) >= 0 && Number(v) <= 255);
 }
-function updateCertificateLink() {
-  const ip = ui.ip.value.trim() || DEFAULT_TV_IP;
-  const target = $("certificateTarget");
-  if (target) target.textContent = `Acessar ${ip} (não seguro)`;
-}
-function showFirstConnectionGuide(ip) {
-  ui.ip.value = ip;
-  updateCertificateLink();
-
-  // Abre a página da TV dentro do próprio clique em CONECTAR.
-  // O usuário não precisa procurar nem tocar em um segundo botão.
-  let pageOpened = false;
-  try {
-    const certificateTab = window.open(`https://${ip}:8002/api/v2/`, "_blank");
-    pageOpened = Boolean(certificateTab);
-  } catch {}
-
-  const openStatus = $("guideOpenStatus");
-  if (openStatus) {
-    openStatus.textContent = pageOpened
-      ? "A página da TV foi aberta em outra aba do Chrome. Depois de liberar o acesso, volte para esta tela."
-      : "O navegador pode ter bloqueado a nova aba. Permita pop-ups para este aplicativo e toque em Conectar novamente.";
-  }
-  if (!ui.firstConnectionDialog.open) ui.firstConnectionDialog.showModal();
-}
-function continueConnectionAfterGuide() {
-  ui.firstConnectionDialog.close();
-  continueAfterCertificateGuide = true;
-  connectToTv();
-}
-
 function sendKey(key) {
   if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
     showToast("Conecte-se à TV antes de usar o controle.");
@@ -179,7 +125,7 @@ function ensureAppControlSocket(ip) {
 
     const params = new URLSearchParams();
     params.set("name", btoa(APP_NAME));
-    const url = `wss://${ip}:8002/api/v2?${params.toString()}`;
+    const url = `ws://${ip}:8001/api/v2?${params.toString()}`;
 
     let control;
     try {
@@ -351,41 +297,26 @@ function connectToTv() {
     return;
   }
 
-  // Na primeira conexão, mostrar instruções claras antes de abrir a página de segurança.
-  const skipCertificateGuide = continueAfterCertificateGuide;
-  continueAfterCertificateGuide = false;
-  if (!isCertificateReady(ip) && !skipCertificateGuide) {
-    try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
-    setCertificatePending(ip);
-    ui.connect.disabled = false;
-    ui.connect.textContent = "CONTINUAR CONEXÃO";
-    setStatus("connecting", "Primeiro acesso à TV", "A página da TV será aberta automaticamente. Siga as instruções e depois volte para continuar.");
-    showFirstConnectionGuide(ip);
-    return;
-  }
-
   try { localStorage.setItem("samsung-smart-remote-tv-ip", ip); } catch {}
   closeAppControlSocket();
   installedApps = [];
-  updateCertificateLink();
   clearTimeout(reconnectTimer);
   denied = false;
   connecting = true;
   ui.connect.disabled = true;
   ui.connect.textContent = "CONECTANDO...";
-  setStatus("connecting", "Conectando", "Aguardando a resposta da televisão...");
+  setStatus("connecting", "Conectando", "Se o Chrome pedir acesso à rede local, toque em Permitir.");
 
   const params = new URLSearchParams();
   params.set("name", btoa(APP_NAME));
   const token = getToken(ip);
   if (token) params.set("token", token);
-  const url = `wss://${ip}:8002/api/v2/channels/samsung.remote.control?${params.toString()}`;
+  const url = `ws://${ip}:8001/api/v2/channels/samsung.remote.control?${params.toString()}`;
 
   let socketOpened = false;
   try { socket = new WebSocket(url); }
   catch {
     connecting = false;
-    clearCertificatePending(ip);
     ui.connect.disabled = false;
     ui.connect.textContent = "CONECTAR";
     setStatus("error", "Não foi possível conectar", "Confira o IP e tente novamente. Na primeira conexão, o app abrirá a etapa de segurança automaticamente.");
@@ -396,19 +327,17 @@ function connectToTv() {
   connectionTimeout = setTimeout(() => {
     if (currentSocket === socket && !connected) {
       if (!socketOpened) {
-        clearCertificatePending(ip);
-        ui.connect.textContent = "CONECTAR";
+            ui.connect.textContent = "CONECTAR";
       }
-      setStatus("error", "Tempo de conexão esgotado", socketOpened
-        ? "A TV não respondeu. Confira se ela está ligada e escolha Permitir se aparecer o pedido."
-        : "O acesso à TV ainda não foi liberado. Toque em Conectar para repetir os passos iniciais.");
+      setStatus("error", "Não foi possível conectar", socketOpened
+        ? "Confira se a TV está ligada e se os dois aparelhos estão na mesma rede Wi-Fi."
+        : "Confira a permissão de rede local do Chrome e se celular e TV estão no mesmo Wi-Fi.");
       currentSocket.close();
     }
   }, 30000);
   socket.addEventListener("open", () => {
     socketOpened = true;
-    markCertificateReady(ip);
-    setStatus("connecting", "Aguardando autorização", "Se a TV mostrar a pergunta de conexão, escolha Permitir.");
+    setStatus("connecting", "Aguardando autorização", "Confirme Permitir na televisão.");
   });
   socket.addEventListener("message", event => {
     let message;
@@ -449,10 +378,9 @@ function connectToTv() {
   socket.addEventListener("error", () => {
     if (!connected && !denied) {
       if (!socketOpened) {
-        clearCertificatePending(ip);
-        ui.connect.disabled = false;
+            ui.connect.disabled = false;
         ui.connect.textContent = "CONECTAR";
-        setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
+        setStatus("error", "Não foi possível acessar a TV", "Confira se o Chrome permite o acesso à rede local e se os dois aparelhos estão no mesmo Wi-Fi.");
       } else {
         setStatus("error", "Falha na conexão com a TV", "Confira se o celular e a TV estão na mesma rede Wi-Fi e tente novamente.");
       }
@@ -469,13 +397,12 @@ function connectToTv() {
     ui.connect.textContent = "CONECTAR";
     if (denied) return;
     if (!socketOpened) {
-      clearCertificatePending(ip);
-      ui.connect.textContent = "CONECTAR";
+        ui.connect.textContent = "CONECTAR";
     }
     if (wasConnected) {
       setStatus("disconnected", "Conexão encerrada", "A TV encerrou a conexão. Toque em Conectar para voltar.");
     } else if (!socketOpened && event.code !== 1000) {
-      setStatus("error", "Acesso à TV não liberado", "Toque em Conectar para repetir a liberação inicial. A página da TV será aberta automaticamente.");
+      setStatus("error", "Não foi possível acessar a TV", "Confira se o Chrome permite o acesso à rede local e se os dois aparelhos estão no mesmo Wi-Fi.");
     } else if (event.code !== 1000) {
       setStatus("error", "Conexão encerrada", "Confira se os dois aparelhos estão na mesma rede Wi-Fi e tente novamente.");
     } else {
@@ -570,7 +497,7 @@ function setupDigitalRemote() {
 
 function handleKeyboard(event) {
   const target = event.target;
-  if (event.ctrlKey || event.altKey || event.metaKey || (target && (target.isContentEditable || /^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(target.tagName))) || ui.installDialog.open || ui.firstConnectionDialog.open) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || (target && (target.isContentEditable || /^(INPUT|TEXTAREA|BUTTON|SELECT|A)$/.test(target.tagName))) || ui.installDialog.open) return;
   const keys = {
     ArrowUp:"KEY_UP", ArrowDown:"KEY_DOWN", ArrowLeft:"KEY_LEFT", ArrowRight:"KEY_RIGHT",
     Enter:"KEY_ENTER", Escape:"KEY_RETURN", Backspace:"KEY_RETURN", Home:"KEY_HOME",
@@ -620,18 +547,11 @@ function registerServiceWorker() {
 function init() {
   try { ui.ip.value = localStorage.getItem("samsung-smart-remote-tv-ip") || DEFAULT_TV_IP; }
   catch { ui.ip.value = DEFAULT_TV_IP; }
-  updateCertificateLink();
+
   ui.ip.addEventListener("input", () => {
-    updateCertificateLink();
-    ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "CONTINUAR CONEXÃO" : "CONECTAR";
+    if (!connecting && !connected) ui.connect.textContent = "CONECTAR";
   });
-  if (isCertificatePending(ui.ip.value.trim())) {
-    ui.connect.textContent = "CONTINUAR CONEXÃO";
-    setStatus("connecting", "Primeiro acesso à TV", "Toque em Conectar para ver novamente os passos de liberação.");
-  }
   ui.connect.addEventListener("click", connectToTv);
-  $("closeFirstConnectionDialog").addEventListener("click", () => ui.firstConnectionDialog.close());
-  ui.continueConnectionButton.addEventListener("click", continueConnectionAfterGuide);
   ui.ip.addEventListener("keydown", event => { if (event.key === "Enter") connectToTv(); });
   document.addEventListener("keydown", handleKeyboard);
   buildHotspots();
