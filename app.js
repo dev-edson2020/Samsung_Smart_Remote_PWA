@@ -35,6 +35,7 @@ let powerOffTimer = null;
 let wakeRetryTimer = null;
 let wakeAttempts = 0;
 let wakeIpPowerSent = false;
+let wakeTrace = null;
 let wakeProbeTarget = null, wakeProbeTimer = null, wakeProbeSeq = 0, wakeProbeRequest = 0;
 const WAKE_RETRY_INTERVAL_MS = 3500;
 const MAX_WAKE_ATTEMPTS = 4;
@@ -147,6 +148,7 @@ function canAutoReconnect(ip) {
   return validIPv4(ip) && isCertificateReady(ip) && hasSavedAuthorization(ip) && !denied;
 }
 function canRetryConnection(ip) {
+  if (powerState === "waking" && wakeTrace?.rejections >= 2) return false;
   if (canAutoReconnect(ip)) return true;
   // Only retry without a token for a known TV after an explicit Android Power action.
   return powerState === "waking" && Boolean(window.SamsungRemoteNative)
@@ -320,9 +322,18 @@ window.receiveTvPowerState = (request, state) => {
   clearTimeout(wakeProbeTimer);
   wakeProbeRequest = 0;
   if (state === "on") {
-    completeTvConnection(target.ip, target.socket);
+    if (wakeTrace) wakeTrace.sawOn = true;
+    if (target.firstOn) {
+      completeTvConnection(target.ip, target.socket);
+      return;
+    }
+    target.firstOn = true;
+    setStatus("connecting", "Confirmando que a TV ligou", "Aguardando a confirmação da TV.");
+    wakeProbeTimer = setTimeout(() => readWakePower(target), 3000);
     return;
   }
+  target.firstOn = false;
+  if (state === "standby" && wakeTrace) wakeTrace.sawStandby = true;
   if (state === "standby" && !wakeIpPowerSent) {
     // One explicit on command is safe if the TV wakes meanwhile; never send the toggle here.
     wakeIpPowerSent = true;
@@ -331,6 +342,7 @@ window.receiveTvPowerState = (request, state) => {
         method: "ms.remote.control",
         params: { Cmd: "Click", DataOfCmd: "KEY_POWERON", Option: "false", TypeOfRemote: "SendRemoteKey" }
       }));
+      if (wakeTrace) wakeTrace.sentIpPowerOn = true;
     } catch {}
   }
   setStatus("connecting", "Aguardando a TV ligar",
@@ -424,16 +436,22 @@ function startWakeSequence() {
   powerState = "waking";
   wakeAttempts = 0;
   wakeIpPowerSent = false;
+  wakeTrace = { sent: 0, rejections: 0, authenticated: false, sawStandby: false, sawOn: false, sentIpPowerOn: false };
   reconnectAttempts = 0;
   ui.connect.disabled = true;
   ui.connect.textContent = "LIGANDO...";
   setStatus("connecting", "Ligando a TV", "Enviando o sinal de despertar...");
 
   const noConnectionConfirmed = () => {
-    failWakeSequence(
-      "Ligação da TV não confirmada",
-      "Se a tela já ligou, toque em Conectar à TV para retomar o controle."
-    );
+    const report = [
+      `Sinal de rede: ${wakeTrace.sent}/${wakeAttempts} envios.`,
+      wakeTrace.authenticated ? "A TV aceitou a conexão." : "A TV não confirmou a conexão.",
+      wakeTrace.rejections ? "A autorização foi recusada durante a tentativa." : "",
+      wakeTrace.sawOn ? "A TV informou que ligou, mas não confirmou." :
+        (wakeTrace.sawStandby ? "A TV informou modo de espera." : ""),
+      wakeTrace.sentIpPowerOn ? "Comando de ligar por IP enviado." : ""
+    ].filter(Boolean).join(" ");
+    failWakeSequence("Ligação da TV não confirmada", report);
   };
   setPowerActionPending(WAKE_SEQUENCE_TIMEOUT_MS, () => {
     // Don't cut off a permission prompt or handshake that has just opened.
@@ -446,13 +464,15 @@ function startWakeSequence() {
 
   const sendWakeBurst = () => {
     if (powerState !== "waking" || connected) return;
+    wakeAttempts += 1;
     let result = "error";
     try {
       nativeBridge.setTvIp(ip);
       result = nativeBridge.wakeTv(ip);
     } catch {}
 
-    if (result !== "sent") {
+    if (result === "sent") wakeTrace.sent += 1;
+    if (result !== "sent" && wakeTrace.sent === 0) {
       const messages = {
         missing_mac: "Conecte à TV uma vez enquanto ela estiver ligada para salvar o MAC Wi-Fi.",
         ip_mismatch: "O IP da TV mudou. Conecte novamente para atualizar os dados.",
@@ -463,7 +483,6 @@ function startWakeSequence() {
       return;
     }
 
-    wakeAttempts += 1;
     if (wakeAttempts < MAX_WAKE_ATTEMPTS) {
       wakeRetryTimer = setTimeout(sendWakeBurst, WAKE_RETRY_INTERVAL_MS);
     }
@@ -879,6 +898,7 @@ function connectToTv(options = {}) {
     if (eventName === "ms.channel.connect") {
       if (data.token) saveToken(ip, String(data.token));
       if (powerState === "waking") {
+        wakeTrace.authenticated = true;
         clearTimeout(connectionTimeout);
         if (wakeProbeTarget?.socket !== currentSocket) {
           wakeProbeTarget = { ip, socket: currentSocket };
@@ -895,6 +915,14 @@ function connectToTv(options = {}) {
       clearReconnectTimer();
       clearToken(ip);
       clearWakePowerProbe();
+      if (powerState === "waking") {
+        // Authorization and waking are separate. Don't cancel the network wake because of a rejected socket.
+        wakeTrace.rejections += 1;
+        try { currentSocket.close(); } catch {}
+        setStatus("connecting", "Aguardando a TV ligar",
+          "Se a TV pedir acesso ao ligar, selecione Permitir.");
+        return;
+      }
       reconnectAttempts = 0;
       powerState = "idle";
       clearWakeRetryTimer();

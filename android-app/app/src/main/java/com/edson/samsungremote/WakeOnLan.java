@@ -55,9 +55,17 @@ final class WakeOnLan {
         try (DatagramSocket socket = new DatagramSocket()) {
             if (wifiNetwork != null) wifiNetwork.bindSocket(socket);
             socket.setBroadcast(true);
+            int sent = 0;
+            IOException firstFailure = null;
             for (int round = 0; round < SEND_ROUNDS; round++) {
                 for (InetAddress destination : destinations.values()) {
-                    socket.send(new DatagramPacket(payload, payload.length, destination, PORT));
+                    try {
+                        socket.send(new DatagramPacket(payload, payload.length, destination, PORT));
+                        sent++;
+                    } catch (IOException failure) {
+                        // One unavailable destination doesn't invalidate other routes to the paired TV.
+                        if (firstFailure == null) firstFailure = failure;
+                    }
                 }
                 if (round + 1 < SEND_ROUNDS) {
                     try {
@@ -68,6 +76,7 @@ final class WakeOnLan {
                     }
                 }
             }
+            if (sent == 0) throw new IOException("Não foi possível enviar o sinal por nenhuma rota.", firstFailure);
         }
     }
 }

@@ -49,7 +49,7 @@ function setup({wakeResult = 'sent', initialPower = 'on'} = {}) {
   ctx.window = ctx;
   ctx.matchMedia = () => ({ matches: false });
   ctx.isSecureContext = true;
-  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return wakeResult; },
+  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return Array.isArray(wakeResult) ? (wakeResult[wakes - 1] ?? 'sent') : wakeResult; },
     requestTvPowerState(ip, id) {
       powerRequests.push({ip, id});
       if (initialPower) ctx.receiveTvPowerState(id, initialPower);
@@ -149,7 +149,7 @@ test('Power sends a single off command, shows Desligando, then wakes and reconne
   t.advance(2500);
   const reopened = t.sockets.at(-1);
   assert.match(reopened.url, /[?&]token=789/);
-  reopened.open(); reopened.pair();
+  reopened.open(); reopened.pair(); t.advance(3000);
   assert.equal(t.status(), 'Conectado à TV');
   assert.equal(t.opened(), false);
 });
@@ -174,7 +174,7 @@ test('Power keeps retrying past the former 30 second cutoff and reconnects once 
   while (t.sockets.at(-1).readyState >= 2) t.advance(1000);
   const late = t.sockets.at(-1);
   assert.match(late.url, /[?&]token=789/);
-  late.open(); t.advance(12000); late.pair();
+  late.open(); t.advance(12000); late.pair(); t.advance(3000);
   assert.equal(t.status(), 'Conectado à TV');
   t.advance(120000);
   assert.equal(t.status(), 'Conectado à TV');
@@ -193,6 +193,7 @@ test('an explicit wake retries even if the previously paired TV did not issue a 
   assert.equal(t.status(), 'Aguardando autorização');
   t.advance(12000);
   t.sockets.at(-1).pair();
+  t.advance(3000);
   assert.equal(t.status(), 'Conectado à TV');
 });
 
@@ -248,9 +249,12 @@ test('a standby handshake cannot cancel Wake-on-LAN or report connected before p
     .map(x => x.params.DataOfCmd), ['KEY_POWERON']);
   t.advance(3000);
   t.reportPower('on');
+  assert.equal(t.status(), 'Confirmando que a TV ligou');
+  t.advance(3000);
+  t.reportPower('on');
   assert.equal(t.status(), 'Conectado à TV');
   t.advance(120000);
-  assert.equal(t.wakes, 3);
+  assert.equal(t.wakes, 4);
 });
 
 test('missing and late power replies cannot report that the TV woke', () => {
@@ -270,4 +274,51 @@ test('missing and late power replies cannot report that the TV woke', () => {
   t.reportPower('on');
   assert.equal(t.status(), 'Ligação da TV não confirmada');
   assert.equal(t.node('connectCta').hidden, false);
+});
+
+
+test('authorization rejection cannot terminate a Power wake or flood permission requests', () => {
+  const t = setup();
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(2500);
+  const reject = socket => socket.emit('message', {data: JSON.stringify({event: 'ms.channel.unauthorized'})});
+  const first = t.sockets.at(-1);
+  first.open(); reject(first);
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  assert.equal(t.node('connectCta').hidden, true);
+  t.advance(1500);
+  const second = t.sockets.at(-1);
+  assert.notEqual(first, second);
+  assert.doesNotMatch(second.url, /[?&]token=/);
+  second.open(); reject(second);
+  t.advance(10000);
+  assert.equal(t.sockets.at(-1), second);
+  assert.equal(t.wakes, 4);
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  t.advance(106000);
+  assert.equal(t.status(), 'Ligação da TV não confirmada');
+  assert.match(t.node('statusDetail').textContent, /autorização foi recusada/);
+});
+
+test('a failed later send cannot discard an in-progress attempt after an earlier send', () => {
+  const t = setup({wakeResult: ['sent', 'error', 'sent']});
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(3500);
+  assert.equal(t.wakes, 2);
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  const channel = t.sockets.at(-1);
+  channel.open(); channel.pair(); t.advance(3000);
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('one transient on report followed by standby cannot complete the Power attempt', () => {
+  const t = setup({initialPower: null});
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(2500);
+  const channel = t.sockets.at(-1);
+  channel.open(); channel.pair(); t.reportPower('on');
+  assert.equal(t.status(), 'Confirmando que a TV ligou');
+  t.advance(3000); t.reportPower('standby');
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  assert.equal(t.node('connectCta').hidden, true);
 });
