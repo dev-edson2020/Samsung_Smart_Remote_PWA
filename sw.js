@@ -1,7 +1,7 @@
-const CACHE_NAME = "samsung-smart-remote-v42";
+const CACHE_NAME = "samsung-smart-remote-v43";
 const ASSETS = [
   "./", "./index.html", "./styles.css?v=25", "./app.js?v=44", "./manifest.webmanifest",
-  "./assets/remote-control.png", "./icons/icon-192.png?v=21", "./icons/icon-512.png?v=21",
+  "./assets/brand-remote-black.svg", "./assets/remote-control.png", "./icons/icon-192.png?v=21", "./icons/icon-512.png?v=21",
   "./icons/icon-maskable-512.png?v=21"
 ];
 self.addEventListener("install", event => {
