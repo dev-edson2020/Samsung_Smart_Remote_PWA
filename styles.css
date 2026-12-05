@@ -1016,7 +1016,7 @@
     align-self:stretch;
     align-items:center;
     justify-content:space-between;
-    margin-block:-4px;
+    margin-block:0;
   }
   .android-voice .voice-button:not([hidden]) {
     display:grid;
