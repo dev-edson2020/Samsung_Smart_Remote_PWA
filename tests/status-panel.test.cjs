@@ -80,6 +80,9 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     status: () => node('statusText').textContent,
     confirm: () => panel.classList.contains('connection-confirming'),
     connect: () => ctx.connectToTv(),
+    setVisible: visible => { ctx.document.visibilityState = visible ? 'visible' : 'hidden'; },
+    resumeNative: () => ctx.resumeTvConnection?.(),
+    netOffline: () => { ctx.navigator.onLine = false; ctx.handleConnectionOffline?.(); },
     launch: name => ctx.launchApp(name),
     power: () => ctx.sendKey('KEY_POWER'),
     back: () => ctx.dismissConnectionUi(),
@@ -575,4 +578,62 @@ test('after prolonged standby, four native sends and an open WebSocket cannot co
   assert.match(report, /Sinal Samsung por Wi-Fi: 4\/4/);
   assert.match(report, /WebSocket aberto, sem confirmação de autorização/);
   assert.match(report, /Sem estado de energia informado/);
+});
+
+test('returning from Android recents keeps an authorized socket and the connected status', () => {
+  const t = setup();
+  const live = t.paired('stored');
+  t.setVisible(false);
+  t.advance(9000);
+  t.setVisible(true);
+  t.resumeNative();
+  assert.equal(t.sockets.length, 1);
+  assert.equal(live.readyState, 1);
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('returning from Android recents recovers a dropped socket at once using the last permission', () => {
+  const t = setup();
+  const old = t.paired('stored');
+  t.setVisible(false);
+  old.close();
+  t.advance(2500);
+  assert.equal(t.sockets.length, 1);
+  t.setVisible(true);
+  t.resumeNative();
+  t.resumeNative();
+  assert.equal(t.sockets.length, 2);
+  const fresh = t.sockets.at(-1);
+  assert.equal(new URL(fresh.url).searchParams.get('token'), 'stored');
+  fresh.open(); fresh.pair('stored');
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('Android retains a working LAN socket even if the device reports no internet', () => {
+  const t = setup();
+  const live = t.paired('stored');
+  t.netOffline();
+  t.resumeNative();
+  assert.equal(t.sockets.length, 1);
+  assert.equal(live.readyState, 1);
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('Android can retry the local TV even when the device reports no internet', () => {
+  const t = setup();
+  const live = t.paired('stored');
+  t.netOffline();
+  live.close();
+  t.advance(2000);
+  assert.equal(t.sockets.length, 2);
+  assert.equal(new URL(t.sockets.at(-1).url).searchParams.get('token'), 'stored');
+});
+
+test('returning from Android recents does not wake a TV switched off by the app', () => {
+  const t = setup();
+  const old = t.paired('stored');
+  t.power(); old.close();
+  t.setVisible(true); t.resumeNative(); t.advance(5000);
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.wakes, 0);
 });

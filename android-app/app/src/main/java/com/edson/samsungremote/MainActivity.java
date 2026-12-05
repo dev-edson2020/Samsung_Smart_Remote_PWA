@@ -125,6 +125,9 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if (webView != null) {
+            webView.evaluateJavascript("if (window.resumeTvConnection) window.resumeTvConnection();", null);
+        }
         if (!BuildConfig.APPLICATION_ID.endsWith(".teste.atualizavel")) return;
         offerUpdateIfReady();
         long now = SystemClock.elapsedRealtime();

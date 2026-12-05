@@ -209,7 +209,8 @@ function scheduleReconnect(ip, reason = "A TV não está disponível.") {
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    if (document.visibilityState !== "visible" || navigator.onLine === false) return;
+    if (document.visibilityState !== "visible") return;
+    if (!window.SamsungRemoteNative && navigator.onLine === false) return;
     if (!connected && !connecting && canRetryConnection(ip) && powerState !== "off" && powerState !== "turningOff") {
       connectToTv({ automatic: true });
     }
@@ -1258,6 +1259,19 @@ function setupInstall() {
   $("closeInstallDialog").addEventListener("click", () => ui.installDialog.close());
   $("closeInstallDialogBottom").addEventListener("click", () => ui.installDialog.close());
 }
+// Android may resume an existing WebView without issuing a fresh pageshow.
+window.resumeTvConnection = () => tryAutoReconnect();
+
+function handleConnectionOffline() {
+  // The Android remote speaks to the TV over the LAN, not the internet.
+  // Let the socket report a real disconnect before tearing down a working session.
+  if (window.SamsungRemoteNative) return;
+  showToast("Sem internet. O controle abre, mas precisa da rede local para falar com a TV.");
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+    try { socket.close(); } catch {}
+  }
+}
+
 function registerServiceWorker() {
   if (window.SamsungRemoteNative) return; // O Android já leva os arquivos no pacote instalado.
   if ("serviceWorker" in navigator) {
@@ -1310,12 +1324,7 @@ function init() {
     if (document.visibilityState === "visible") tryAutoReconnect();
   });
   window.addEventListener("pageshow", tryAutoReconnect);
-  window.addEventListener("offline", () => {
-    showToast("Sem internet. O controle abre, mas precisa da rede local para falar com a TV.");
-    if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-      try { socket.close(); } catch {}
-    }
-  });
+  window.addEventListener("offline", handleConnectionOffline);
   window.addEventListener("online", () => {
     showToast("Rede disponível.");
     tryAutoReconnect();
