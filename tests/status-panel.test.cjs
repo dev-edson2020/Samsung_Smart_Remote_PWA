@@ -80,6 +80,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     status: () => node('statusText').textContent,
     confirm: () => panel.classList.contains('connection-confirming'),
     connect: () => ctx.connectToTv(),
+    launch: name => ctx.launchApp(name),
     power: () => ctx.sendKey('KEY_POWER'),
     back: () => ctx.dismissConnectionUi(),
     paired(token = '789') { ctx.connectToTv(); const s = sockets.at(-1); s.open(); s.pair(token); return s; }
@@ -289,27 +290,42 @@ test('missing and late power replies cannot report that the TV woke', () => {
 });
 
 
-test('authorization rejection cannot terminate a Power wake or flood permission requests', () => {
+test('declining permission does not start a second pairing request, and wake packets continue', () => {
   const t = setup();
   const old = t.paired();
   t.power(); old.close(); t.power(); t.advance(2500);
-  const reject = socket => socket.emit('message', {data: JSON.stringify({event: 'ms.channel.unauthorized'})});
   const first = t.sockets.at(-1);
-  first.open(); reject(first);
+  first.open();
+  first.emit('message', {data: JSON.stringify({event: 'ms.channel.unauthorized'})});
   assert.equal(t.status(), 'Aguardando a TV ligar');
   assert.equal(t.node('connectCta').hidden, true);
-  t.advance(1500);
-  const second = t.sockets.at(-1);
-  assert.notEqual(first, second);
-  assert.doesNotMatch(second.url, /[?&]token=/);
-  second.open(); reject(second);
-  t.advance(10000);
-  assert.equal(t.sockets.at(-1), second);
+  t.advance(11500);
+  assert.equal(t.sockets.at(-1), first);
   assert.equal(t.wakes, 4);
-  assert.equal(t.status(), 'Aguardando a TV ligar');
   t.advance(106000);
   assert.equal(t.status(), 'Ligação da TV não confirmada');
   assert.match(t.node('lastWakeReportText').textContent, /autorização foi recusada/);
+  t.connect();
+  assert.notEqual(t.sockets.at(-1), first);
+  t.sockets.at(-1).open();
+  t.sockets.at(-1).pair('new-approved-token');
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('the auxiliary channel reuses the approved TV token and a refusal leaves the remote usable', async () => {
+  const t = setup();
+  const remote = t.paired('approved-token');
+  const launch = t.launch('NETFLIX');
+  const auxiliary = t.sockets.at(-1);
+  assert.notEqual(auxiliary, remote);
+  assert.equal(new URL(auxiliary.url).searchParams.get('token'), 'approved-token');
+  auxiliary.open();
+  auxiliary.emit('message', {data: JSON.stringify({event: 'ms.channel.unauthorized'})});
+  await launch;
+  assert.equal(auxiliary.readyState, 3);
+  assert.equal(remote.readyState, 1);
+  assert.equal(t.status(), 'Conectado à TV');
+  assert.ok(remote.sent.some(m => m.params?.event === 'ed.apps.launch'));
 });
 
 test('a failed later send cannot discard an in-progress attempt after an earlier send', () => {

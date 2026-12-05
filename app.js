@@ -185,7 +185,7 @@ function canAutoReconnect(ip) {
   return validIPv4(ip) && isCertificateReady(ip) && hasSavedAuthorization(ip) && !denied;
 }
 function canRetryConnection(ip) {
-  if (powerState === "waking" && wakeTrace?.rejections >= 2) return false;
+  if (denied) return false;
   if (canAutoReconnect(ip)) return true;
   // Only retry without a token for a known TV after an explicit Android Power action.
   return powerState === "waking" && Boolean(window.SamsungRemoteNative)
@@ -677,6 +677,8 @@ function ensureAppControlSocket(ip) {
 
     const params = new URLSearchParams();
     params.set("name", btoa(APP_NAME));
+    const token = getToken(ip);
+    if (token) params.set("token", token);
     const url = `wss://${ip}:8002/api/v2?${params.toString()}`;
 
     let control;
@@ -701,6 +703,7 @@ function ensureAppControlSocket(ip) {
         finish(resolve, control);
       } else if (message.event === "ms.channel.unauthorized") {
         finish(reject, new Error("A TV recusou o canal de aplicativos."));
+        try { control.close(); } catch {}
       }
     });
 
@@ -865,7 +868,7 @@ function completeTvConnection(ip, currentSocket) {
 
 function connectToTv(options = {}) {
   const automatic = options.automatic === true;
-  if (connecting || connected) return;
+  if (connecting || connected || (automatic && denied)) return;
   if (!automatic) {
     clearReconnectTimer();
     reconnectAttempts = 0;
@@ -1007,11 +1010,12 @@ function connectToTv(options = {}) {
       clearToken(ip);
       clearWakePowerProbe();
       if (powerState === "waking") {
-        // Authorization and waking are separate. Don't cancel the network wake because of a rejected socket.
+        // Continue network wake, but honor a refusal and never automatically ask again.
+        denied = true;
         wakeTrace.rejections += 1;
         try { currentSocket.close(); } catch {}
         setStatus("connecting", "Aguardando a TV ligar",
-          "Se a TV pedir acesso ao ligar, selecione Permitir.");
+          "A autorização foi recusada. Para permitir novamente, use Conectar à TV.");
         return;
       }
       reconnectAttempts = 0;
