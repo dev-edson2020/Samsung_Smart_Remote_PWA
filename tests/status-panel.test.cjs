@@ -135,7 +135,7 @@ test('Android back cancels timed connection feedback without leaving a stale tim
   assert.ok(t.opened());
 });
 test('Power sends a single off command, shows Desligando, then wakes and reconnects without opening settings', () => {
-  const t = setup();
+  const t = setup({initialPower: null});
   const s = t.paired();
   t.button.click();
   t.power();
@@ -158,10 +158,10 @@ test('Power sends a single off command, shows Desligando, then wakes and reconne
   t.advance(1);
   const reopened = t.sockets.at(-1);
   assert.match(reopened.url, /[?&]token=789/);
-  reopened.open(); reopened.pair();
+  reopened.open(); reopened.pair(); t.reportPower('on');
   t.advance(1499);
   assert.equal(t.status(), 'Confirmando que a TV ligou');
-  t.advance(1);
+  t.advance(1); t.reportPower('on');
   assert.equal(t.status(), 'Conectado à TV');
   assert.equal(t.opened(), false);
 });
@@ -210,7 +210,7 @@ test('an explicit wake retries even if the previously paired TV did not issue a 
 });
 
 test('an unanswered wake has a clear, non-final message and allows manual reconnection', () => {
-  const t = setup();
+  const t = setup({initialPower: null});
   const original = t.paired();
   t.power(); original.close(); t.power();
   t.advance(119999);
@@ -290,7 +290,7 @@ test('missing and late power replies cannot report that the TV woke', () => {
 
 
 test('authorization rejection cannot terminate a Power wake or flood permission requests', () => {
-  const t = setup();
+  const t = setup({initialPower: null});
   const old = t.paired();
   t.power(); old.close(); t.power(); t.advance(2500);
   const reject = socket => socket.emit('message', {data: JSON.stringify({event: 'ms.channel.unauthorized'})});
@@ -423,7 +423,7 @@ test('Connect is hidden only while standby is intentional and returns when Power
 
 test('the last Power failure remains visible after a new connection status and app restart', () => {
   const local = new Map();
-  const t = setup({local});
+  const t = setup({initialPower: null, local});
   assert.equal(t.node('lastWakeReport').hidden, true);
   const old = t.paired();
   t.power(); old.close(); t.power(); t.advance(120000);
@@ -473,7 +473,7 @@ test('a stale warm-standby socket gives way to a new session without dropping th
 
 
 test('wake keeps going when Samsung Wi-Fi reports sending and preserves per-route diagnostics', () => {
-  const t = setup({wakeResult:['sent_both','sent_samsung','sent_standard','error']});
+  const t = setup({initialPower: null, wakeResult:['sent_both','sent_samsung','sent_standard','error']});
   const old = t.paired();
   t.power(); old.close(); t.power(); t.advance(120000);
   const report = t.node('lastWakeReportText').textContent;
@@ -553,10 +553,70 @@ test('after prolonged standby, four native sends and an open WebSocket cannot co
   assert.equal(new URL(fresh.url).searchParams.get('token'), 'saved');
   fresh.open(); t.advance(120000);
   assert.equal(t.wakes, 4);
-  assert.equal(t.powerRequests.length, 0);
+  assert.ok(t.powerRequests.length > 0);
   assert.equal(t.status(), 'Ligação da TV não confirmada');
   const report = t.node('lastWakeReportText').textContent;
   assert.match(report, /Sinal Samsung por Wi-Fi: 4\/4/);
   assert.match(report, /WebSocket aberto, sem confirmação de autorização/);
   assert.match(report, /Sem estado de energia informado/);
+});
+
+test('HTTP still reads standby after reuse expires while the new WebSocket awaits authorization', () => {
+  const t = setup({initialPower: null, wakeResult: 'sent_both'});
+  const old = t.paired('saved');
+  t.power(); t.advance(4500); t.power();
+  t.advance(12000);
+  const fresh = t.sockets.at(-1);
+  assert.notEqual(fresh, old);
+  fresh.open();
+  const before = t.powerRequests.length;
+  t.advance(8000);
+  assert.ok(t.powerRequests.length > before);
+  t.reportPower('standby');
+  assert.deepEqual(fresh.sent, []);
+  t.advance(120000);
+  const report = t.node('lastWakeReportText').textContent;
+  assert.match(report, /Sinal Samsung por Wi-Fi: 4\/4/);
+  assert.match(report, /Conexão anterior reutilizada/);
+  assert.match(report, /WebSocket aberto, sem confirmação de autorização/);
+  assert.match(report, /A TV informou modo de espera/);
+  assert.doesNotMatch(report, /Comando de ligar enviado/);
+});
+
+test('two HTTP on reports can confirm power without granting control or requiring a WebSocket', () => {
+  const t = setup({initialPower: 'on', wakeResult: 'sent_both'});
+  const old = t.paired('saved');
+  t.power(); old.close(); t.power();
+  t.advance(120000);
+  assert.ok(t.powerRequests.length >= 2);
+  assert.equal(t.status(), 'TV informou ligada, controle indisponível');
+  const report = t.node('lastWakeReportText').textContent;
+  assert.match(report, /Nenhum novo WebSocket abriu/);
+  assert.match(report, /duas leituras/);
+  assert.ok(t.sockets.slice(1).every(s => s.sent.length === 0));
+  assert.equal(t.node('connectCta').hidden, false);
+});
+
+test('an unknown HTTP result breaks on confirmation and standby requires an authorized channel for Power On', () => {
+  const t = setup({initialPower: null});
+  const old = t.paired();
+  t.power(); old.close(); t.power();
+  t.advance(700);
+  const fresh = t.sockets.at(-1);
+  fresh.open();
+  assert.ok(t.powerRequests.length > 0);
+  t.reportPower('standby');
+  assert.deepEqual(fresh.sent, []);
+  t.advance(3000); t.reportPower('on');
+  t.advance(1500); t.reportPower('unknown');
+  t.advance(3000); t.reportPower('on');
+  fresh.pair();
+  t.advance(1499);
+  assert.notEqual(t.status(), 'Conectado à TV');
+  assert.deepEqual(fresh.sent, []);
+  t.advance(1); t.reportPower('standby');
+  assert.deepEqual(fresh.sent.map(m => m.params.DataOfCmd), ['KEY_POWERON']);
+  t.advance(3000); t.reportPower('on');
+  t.advance(1500); t.reportPower('on');
+  assert.equal(t.status(), 'Conectado à TV');
 });
