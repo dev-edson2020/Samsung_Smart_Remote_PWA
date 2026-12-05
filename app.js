@@ -21,7 +21,6 @@ const ui = {
 let socket = null, connected = false, connecting = false, denied = false;
 let appControlSocket = null, appControlPromise = null, appControlConnected = false;
 let installedApps = [];
-let voiceCapability = null, voiceRequest = null, voiceRecognition = null, voiceSequence = 0;
 let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
@@ -320,64 +319,7 @@ window.dismissConnectionUi = function() {
   return true;
 };
 
-function updateVoiceButton() {
-  const button = $("voiceButton");
-  if (!button || typeof window.SamsungRemoteNative?.startVoiceInput !== "function") return;
-  button.disabled = !connected || voiceCapability !== true || voiceRecognition !== null;
-  button.title = !connected ? "Conecte à TV para usar a voz"
-    : voiceCapability === false ? "Voz indisponível nesta TV"
-    : voiceCapability === null ? "Verificando suporte à voz" : "Comando de voz";
-}
-function resetTvVoice() {
-  voiceCapability = null;
-  voiceRequest = null;
-  voiceRecognition = null;
-}
-window.receiveTvVoiceSupport = (id, available) => {
-  if (voiceRequest?.id !== id || voiceRequest.socket !== socket || !connected) return;
-  voiceCapability = available === true;
-  updateVoiceButton();
-};
-const voiceCommands = new Map([
-  ["aumentar o volume", "KEY_VOLUP"], ["aumente o volume", "KEY_VOLUP"], ["volume mais", "KEY_VOLUP"],
-  ["abaixar o volume", "KEY_VOLDOWN"], ["abaixe o volume", "KEY_VOLDOWN"], ["diminuir o volume", "KEY_VOLDOWN"],
-  ["diminua o volume", "KEY_VOLDOWN"], ["volume menos", "KEY_VOLDOWN"],
-  ["mudo", "KEY_MUTE"], ["silenciar", "KEY_MUTE"],
-  ["proximo canal", "KEY_CHUP"], ["mudar de canal", "KEY_CHUP"], ["mude de canal", "KEY_CHUP"],
-  ["canal anterior", "KEY_CHDOWN"], ["voltar", "KEY_RETURN"], ["tela inicial", "KEY_HOME"],
-  ["abrir o youtube", "YOUTUBE"], ["abrir youtube", "YOUTUBE"], ["abra o youtube", "YOUTUBE"],
-  ["abrir a netflix", "NETFLIX"], ["abrir netflix", "NETFLIX"], ["abra a netflix", "NETFLIX"]
-]);
-function startTvVoiceInput() {
-  if (!connected || !socket || socket.readyState !== WebSocket.OPEN
-      || voiceCapability !== true || voiceRecognition) return;
-  voiceRecognition = { id: ++voiceSequence, socket };
-  updateVoiceButton();
-  try { window.SamsungRemoteNative.startVoiceInput(voiceRecognition.id); }
-  catch { window.receiveTvVoiceInput(voiceRecognition.id, null, true); }
-}
-window.receiveTvVoiceInput = (id, phrase, unavailable = false) => {
-  if (voiceRecognition?.id !== id) return;
-  const session = voiceRecognition.socket;
-  voiceRecognition = null;
-  updateVoiceButton();
-  if (session !== socket || !connected || voiceCapability !== true) return;
-  if (unavailable) {
-    showToast("Reconhecimento de voz indisponível no Android.");
-    return;
-  }
-  if (typeof phrase !== "string" || !phrase.trim()) return;
-  const text = phrase.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[.,!?;:]/g, " ").trim().replace(/\s+/g, " ").replace(/ por favor$/, "");
-  const command = voiceCommands.get(text);
-  if (command?.startsWith("KEY_")) sendKey(command);
-  else if (command) launchApp(command);
-  else showToast("Comando não reconhecido. Tente dizer: abaixe o volume.");
-};
-
 function setStatus(state, label, detail) {
-  if (state !== "connected") resetTvVoice();
-  updateVoiceButton();
   const wasConnected = ui.badge.dataset.state === "connected";
   clearTimeout(connectedFeedbackTimer);
   [ui.badge, ui.state, ui.detail].forEach(element => element.classList.remove("connection-feedback-hidden"));
@@ -969,15 +911,14 @@ function completeTvConnection(ip, currentSocket) {
     console.warn("A TV conectou, mas não forneceu um token reutilizável para este aplicativo.");
   }
   clearPowerActionPending();
+  if (typeof window.SamsungRemoteNative?.rememberTv === "function") {
+    window.SamsungRemoteNative.rememberTv(ip);
+  }
   connected = true;
   connecting = false;
   denied = false;
   ui.connect.disabled = true;
   ui.connect.textContent = "CONECTADO";
-  if (typeof window.SamsungRemoteNative?.rememberTv === "function" && voiceRequest?.socket !== currentSocket) {
-    voiceRequest = { id: ++voiceSequence, socket: currentSocket };
-    window.SamsungRemoteNative.rememberTv(ip, voiceRequest.id);
-  }
   setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
   ui.caption.textContent = "Toque ou clique nos botões do controle";
   try {
@@ -1295,14 +1236,7 @@ function buildHotspots() {
 }
 
 function setupDigitalRemote() {
-  if (typeof window.SamsungRemoteNative?.startVoiceInput === "function") {
-    document.documentElement.classList.add("android-voice");
-    $("voiceButton").hidden = false;
-    $("voiceButton").addEventListener("click", startTvVoiceInput);
-    updateVoiceButton();
-  }
   document.querySelectorAll(".digital-btn").forEach(button => {
-    if (button.id === "voiceButton") return;
     const run = () => {
       if (button.dataset.key === "KEY_POWER") {
         clearTimeout(powerPressTimers.get(button));

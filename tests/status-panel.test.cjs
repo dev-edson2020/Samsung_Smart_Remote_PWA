@@ -5,10 +5,10 @@ const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
 assert.match(source, /\ninit\(\);\s*$/);
 
-function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map(), wifi = 'home', voice = false} = {}) {
+function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map(), wifi = 'home'} = {}) {
   const nodes = new Map(), timers = new Map(), sockets = [];
   let timerId = 0, now = 0, wakes = 0;
-  const powerRequests = [], voiceChecks = [], voiceStarts = [];
+  const powerRequests = [];
 
   function node(id) {
     if (!nodes.has(id)) {
@@ -43,7 +43,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
   const powerControl = node('testPowerButton');
   powerControl.dataset.key = 'KEY_POWER';
   const ctx = vm.createContext({
-    document: { documentElement: node('html'), getElementById: node, querySelectorAll: selector => selector === '.digital-btn' ? [powerControl] : [], visibilityState: 'visible' },
+    document: { getElementById: node, querySelectorAll: selector => selector === '.digital-btn' ? [powerControl] : [], visibilityState: 'visible' },
     navigator: {onLine: true}, WebSocket: Socket, URL, URLSearchParams, btoa, console,
     localStorage: {getItem: k => local.get(k), setItem: (k,v) => local.set(k,v), removeItem: k => local.delete(k)},
     setTimeout(fn, delay) { timers.set(++timerId, { fn, at: now + delay }); return timerId; },
@@ -52,7 +52,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
   ctx.window = ctx;
   ctx.matchMedia = () => ({ matches: false });
   ctx.isSecureContext = true;
-  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv(ip, id) { voiceChecks.push({ip,id}); }, wakeTv() { wakes++; return Array.isArray(wakeResult) ? (wakeResult[wakes - 1] ?? 'sent') : wakeResult; },
+  ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return Array.isArray(wakeResult) ? (wakeResult[wakes - 1] ?? 'sent') : wakeResult; },
     getTvWifiNetwork: () => wifi,
     getTvToken: ip => savedTokens.get(ip) ?? '',
     saveTvToken: (ip, token) => savedTokens.set(ip, token),
@@ -62,7 +62,6 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
       if (initialPower) ctx.receiveTvPowerState(id, initialPower);
     }
   };
-  if (voice) ctx.SamsungRemoteNative.startVoiceInput = id => voiceStarts.push(id);
   vm.runInContext(source.replace(/\ninit\(\);\s*$/, '') + '\nrestoreWakeReport(); setupDigitalRemote();', ctx);
   const button = node('mobileSettings'), panel = node('connectionColumn');
   const advance = ms => {
@@ -77,9 +76,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
 
   return { button, panel, powerControl, advance, node, sockets, get wakes() { return wakes; },
     reportPower: (state, id = powerRequests.at(-1)?.id) => ctx.receiveTvPowerState(id, state),
-    powerRequests, voiceChecks, voiceStarts,
-    voiceSupport: (available, id = voiceChecks.at(-1)?.id) => ctx.receiveTvVoiceSupport(id, available),
-    voiceResult: (text, id = voiceStarts.at(-1), unavailable = false) => ctx.receiveTvVoiceInput(id, text, unavailable),
+    powerRequests,
     opened: () => panel.classList.contains('connection-open'),
     status: () => node('statusText').textContent,
     confirm: () => panel.classList.contains('connection-confirming'),
@@ -719,72 +716,4 @@ test('an unpaired user can retry manually after Wi-Fi becomes available', () => 
   assert.equal(t.sockets.length, 0);
   t.connect();
   assert.equal(t.sockets.length, 1);
-});
-
-test('voice stays disabled until a connected TV reports support', () => {
-  const t = setup({voice:true});
-  const mic = t.node('voiceButton');
-  assert.equal(mic.hidden,false);
-  assert.equal(mic.disabled,true);
-  const s = t.paired();
-  assert.equal(mic.disabled,true);
-  t.voiceSupport(false);
-  assert.equal(mic.disabled,true);
-  s.close();
-  t.voiceSupport(true);
-  assert.equal(mic.disabled,true);
-});
-
-test('voice is touch-initiated and a supported phrase sends exactly one remote key', () => {
-  const t = setup({voice:true});
-  const s = t.paired();
-  t.voiceSupport(true);
-  const mic=t.node('voiceButton');
-  assert.equal(mic.disabled,false);
-  assert.equal(t.voiceStarts.length,0);
-  mic.click();
-  mic.click();
-  assert.equal(t.voiceStarts.length,1);
-  assert.equal(mic.disabled,true);
-  t.voiceResult('Abaixe o volume, por favor.');
-  t.voiceResult('Abaixe o volume, por favor.');
-  assert.equal(mic.disabled,false);
-  const keys=s.sent.filter(m=>m.method==='ms.remote.control').map(m=>m.params.DataOfCmd);
-  assert.deepEqual(keys,['KEY_VOLDOWN']);
-});
-
-test('voice results never control a reconnected session or perform unsupported power commands', () => {
-  const t = setup({voice:true});
-  const s = t.paired();
-  t.voiceSupport(true);
-  t.node('voiceButton').click();
-  const stale=t.voiceStarts.at(-1);
-  const staleSupport=t.voiceChecks.at(-1).id;
-  s.close();
-  t.advance(2000);
-  const fresh=t.sockets.at(-1);
-  fresh.open(); fresh.pair();
-  t.voiceSupport(true,staleSupport);
-  assert.equal(t.node('voiceButton').disabled,true);
-  t.voiceSupport(true);
-  t.voiceResult('abaixe o volume',stale);
-  t.node('voiceButton').click();
-  t.voiceResult('desligue a TV');
-  assert.equal(t.wakes,0);
-  assert.ok(!fresh.sent.some(m=>m.method==='ms.remote.control'));
-});
-
-test('cancelling or lacking the Android recognizer never sends a TV command', () => {
-  const t=setup({voice:true});
-  const s=t.paired();
-  t.voiceSupport(true);
-  const mic=t.node('voiceButton');
-  mic.click();
-  t.voiceResult(null);
-  assert.equal(mic.disabled,false);
-  mic.click();
-  t.voiceResult(null,undefined,true);
-  assert.equal(mic.disabled,false);
-  assert.match(t.node('toast').textContent,/indisponível/);
-  assert.ok(!s.sent.some(m=>m.method==='ms.remote.control'));
 });

@@ -1004,31 +1004,3 @@
 }
 .connection-panel .wake-report p { margin:4px 0 0; }
 .connection-column.tv-connected .wake-report { display:none; }
-
-
-/* Android voice controls: keep the volume/channel rockers and app shortcuts in place. */
-.voice-controls { display:contents; }
-.rocker-row .voice-button { display:none; }
-@media (max-width:700px) {
-  .android-voice .voice-controls {
-    display:flex;
-    flex-direction:column;
-    align-self:stretch;
-    align-items:center;
-    justify-content:space-between;
-    margin-block:0;
-  }
-  .android-voice .voice-button:not([hidden]) {
-    display:grid;
-    place-items:center;
-    width:52px;
-    height:52px;
-    min-height:52px;
-    border-radius:50%;
-    background:#222226;
-    border:1px solid #405876;
-    color:#82b8ff;
-  }
-  .android-voice .voice-button svg { width:24px; height:24px; }
-  .android-voice .voice-button:disabled { color:#8d9098; border-color:#3b3b42; opacity:.65; }
-}
