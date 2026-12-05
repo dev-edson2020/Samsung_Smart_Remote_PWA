@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
 assert.match(source, /\ninit\(\);\s*$/);
 
-function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map()} = {}) {
+function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map(), wifi = 'home'} = {}) {
   const nodes = new Map(), timers = new Map(), sockets = [];
   let timerId = 0, now = 0, wakes = 0;
   const powerRequests = [];
@@ -53,6 +53,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
   ctx.matchMedia = () => ({ matches: false });
   ctx.isSecureContext = true;
   ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return Array.isArray(wakeResult) ? (wakeResult[wakes - 1] ?? 'sent') : wakeResult; },
+    getTvWifiNetwork: () => wifi,
     getTvToken: ip => savedTokens.get(ip) ?? '',
     saveTvToken: (ip, token) => savedTokens.set(ip, token),
     clearTvToken: ip => savedTokens.delete(ip),
@@ -82,6 +83,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     connect: () => ctx.connectToTv(),
     setVisible: visible => { ctx.document.visibilityState = visible ? 'visible' : 'hidden'; },
     resumeNative: () => ctx.resumeTvConnection?.(),
+    wifiChange: next => { wifi = next; ctx.tvWifiNetworkChanged?.(); },
     netOffline: () => { ctx.navigator.onLine = false; ctx.handleConnectionOffline?.(); },
     launch: name => ctx.launchApp(name),
     power: () => ctx.sendKey('KEY_POWER'),
@@ -636,4 +638,82 @@ test('returning from Android recents does not wake a TV switched off by the app'
   t.setVisible(true); t.resumeNative(); t.advance(5000);
   assert.equal(t.sockets.length, 1);
   assert.equal(t.wakes, 0);
+});
+
+test('mobile data alone pauses without opening a TV socket and home Wi-Fi reuses pairing', () => {
+  const savedTokens = new Map([['192.168.1.4', 'stored']]);
+  const t = setup({wifi: '', savedTokens});
+  t.resumeNative();
+  assert.equal(t.status(), 'TV não encontrada');
+  assert.match(t.node('statusDetail').textContent, /mesmo Wi-Fi/);
+  t.resumeNative();
+  t.advance(180000);
+  assert.equal(t.sockets.length, 0);
+  t.wifiChange('home');
+  assert.equal(t.sockets.length, 1);
+  assert.equal(new URL(t.sockets[0].url).searchParams.get('token'), 'stored');
+  assert.equal(t.wakes, 0);
+  t.sockets[0].open(); t.sockets[0].pair();
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('an unreachable Wi-Fi stops after one retry and only a new network or manual tap restarts it', () => {
+  const t = setup({wifi: 'elsewhere', savedTokens: new Map([['192.168.1.4', 'stored']])});
+  t.resumeNative();
+  t.advance(12000);
+  t.resumeNative();
+  assert.equal(t.sockets.length, 1);
+  t.advance(14000);
+  assert.equal(t.sockets.length, 2);
+  assert.equal(t.status(), 'TV não encontrada');
+  t.wifiChange('elsewhere');
+  t.advance(180000); t.resumeNative();
+  assert.equal(t.sockets.length, 2);
+  t.connect();
+  assert.equal(t.sockets.length, 3);
+  t.wifiChange('home');
+  assert.equal(t.sockets[2].readyState, 3);
+  assert.equal(t.sockets.length, 4);
+  assert.equal(new URL(t.sockets[3].url).searchParams.get('token'), 'stored');
+});
+
+test('leaving a working Wi-Fi closes its socket once but does not forget authorization', () => {
+  const t = setup();
+  const current = t.paired('stored');
+  t.wifiChange('');
+  assert.equal(current.readyState, 3);
+  assert.equal(t.status(), 'TV não encontrada');
+  t.advance(45000);
+  assert.equal(t.sockets.length, 1);
+  t.setVisible(false);
+  t.wifiChange('home-again');
+  assert.equal(t.sockets.length, 1);
+  t.setVisible(true); t.resumeNative(); t.resumeNative();
+  assert.equal(t.sockets.length, 2);
+  assert.equal(new URL(t.sockets[1].url).searchParams.get('token'), 'stored');
+});
+
+test('Wi-Fi changes do not reconnect a TV intentionally put in standby', () => {
+  const t = setup();
+  const current = t.paired('stored');
+  t.power(); current.close();
+  t.wifiChange('');
+  t.wifiChange('other');
+  t.wifiChange('home-again');
+  t.advance(45000);
+  assert.equal(t.sockets.length, 1);
+  assert.equal(t.status(), 'TV em espera');
+  assert.equal(t.wakes, 0);
+});
+
+test('an unpaired user can retry manually after Wi-Fi becomes available', () => {
+  const t = setup({wifi: ''});
+  t.connect();
+  assert.equal(t.status(), 'TV não encontrada');
+  assert.equal(t.sockets.length, 0);
+  t.wifiChange('home');
+  assert.equal(t.status(), 'Desconectado');
+  assert.equal(t.sockets.length, 0);
+  t.connect();
+  assert.equal(t.sockets.length, 1);
 });

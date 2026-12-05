@@ -11,9 +11,12 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
 import android.webkit.JavascriptInterface;
@@ -53,13 +56,22 @@ public class MainActivity extends Activity {
     private static final String PREF_CERT_PREFIX = "tv_cert_sha256:";
 
     private WebView webView;
+    private ConnectivityManager.NetworkCallback wifiCallback;
+    private boolean foreground;
+    private final Handler networkHandler = new Handler(Looper.getMainLooper());
+    private final Runnable updateTvWifi = () -> {
+        WebView active = webView;
+        if (foreground && active != null) {
+            active.evaluateJavascript(
+                    "if (window.tvWifiNetworkChanged) window.tvWifiNetworkChanged();", null);
+        }
+    };
     private SharedPreferences preferences;
     private WebViewAssetLoader assetLoader;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private long lastUpdateCheck = -1;
     private int promptedUpdateCode;
-    private boolean foreground;
     private TestAppUpdates.Update availableUpdate;
     private volatile String expectedTvIp = "192.168.1.4";
 
@@ -119,6 +131,7 @@ public class MainActivity extends Activity {
         });
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/public/index.html");
+        monitorTvWifiNetwork();
     }
 
     @Override
@@ -258,6 +271,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void monitorTvWifiNetwork() {
+        ConnectivityManager connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivity == null) return;
+        NetworkRequest request = new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build();
+        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) { reportWifiNetworkChange(); }
+
+            @Override
+            public void onLost(Network network) { reportWifiNetworkChange(); }
+
+            @Override
+            public void onLinkPropertiesChanged(Network network, LinkProperties properties) {
+                reportWifiNetworkChange();
+            }
+        };
+        try {
+            connectivity.registerNetworkCallback(request, callback);
+            wifiCallback = callback;
+        } catch (RuntimeException failure) {
+            Log.d(TAG, "Não foi possível monitorar a rede Wi-Fi.", failure);
+        }
+    }
+
+    private void reportWifiNetworkChange() {
+        networkHandler.removeCallbacks(updateTvWifi);
+        networkHandler.postDelayed(updateTvWifi, 250);
+    }
+
     private Network getWifiNetwork() {
         ConnectivityManager connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (connectivity == null) return null;
@@ -347,6 +391,12 @@ public class MainActivity extends Activity {
     }
 
     private final class RemoteBridge {
+        @JavascriptInterface
+        public String getTvWifiNetwork() {
+            // This is a temporary Android network handle, not the name or MAC of the Wi-Fi.
+            Network wifi = getWifiNetwork();
+            return wifi == null ? "" : Long.toString(wifi.getNetworkHandle());
+        }
         @JavascriptInterface
         public void requestTvPowerState(String ip, int request) {
             if (!isPrivateIpv4(ip) || !ip.equals(expectedTvIp) || request <= 0) return;
@@ -460,6 +510,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        networkHandler.removeCallbacks(updateTvWifi);
+        if (wifiCallback != null) {
+            ConnectivityManager connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivity != null) connectivity.unregisterNetworkCallback(wifiCallback);
+            wifiCallback = null;
+        }
         if (webView != null) {
             webView.removeJavascriptInterface("SamsungRemoteNative");
             webView.destroy();

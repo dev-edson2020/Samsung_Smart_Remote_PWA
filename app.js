@@ -25,6 +25,9 @@ let deferredInstallPrompt = null, toastTimer = null;
 let holdTimeout = null, holdInterval = null;
 let connectionTimeout = null, reconnectTimer = null, reconnectAttempts = 0;
 let connectedFeedbackTimer = null;
+let lastTvWifiNetwork = null;
+let pausedTvReconnectIp = null;
+const NATIVE_AUTO_RECONNECT_LIMIT = 1;
 let connectionPanelTimer = null;
 const CONNECTION_PANEL_TIMEOUT_MS = 1000;
 let continueAfterCertificateGuide = false;
@@ -191,9 +194,59 @@ function canRetryConnection(ip) {
   return powerState === "waking" && Boolean(window.SamsungRemoteNative)
     && validIPv4(ip) && isCertificateReady(ip) && !denied;
 }
+function tvWifiNetwork() {
+  try {
+    const wifi = window.SamsungRemoteNative?.getTvWifiNetwork?.();
+    return typeof wifi === "string" ? wifi : null;
+  } catch { return null; }
+}
+function pauseTvReconnect(ip) {
+  clearReconnectTimer();
+  if (pausedTvReconnectIp === ip) return;
+  pausedTvReconnectIp = ip;
+  ui.connect.disabled = false;
+  ui.connect.textContent = "TENTAR AGORA";
+  setStatus("disconnected", "TV não encontrada", "Confira se o celular está no mesmo Wi-Fi da TV.");
+}
+function refreshTvWifiNetwork() {
+  const wifi = tvWifiNetwork();
+  if (wifi === null || wifi === lastTvWifiNetwork) return;
+  const changed = lastTvWifiNetwork !== null;
+  lastTvWifiNetwork = wifi;
+  if (!changed || powerState !== "idle") return;
+
+  const wasPaused = pausedTvReconnectIp !== null;
+  pausedTvReconnectIp = null;
+  reconnectAttempts = 0;
+  clearReconnectTimer();
+  if (socket && (connected || connecting)) {
+    const previous = socket;
+    socket = null;
+    connected = false;
+    connecting = false;
+    clearTimeout(connectionTimeout);
+    closeAppControlSocket();
+    installedApps = [];
+    try { previous.close(); } catch {}
+    setStatus("disconnected", "Conexão interrompida", "A rede Wi-Fi mudou.");
+  }
+  const ip = ui.ip.value.trim();
+  if (wifi === "" && canAutoReconnect(ip)) pauseTvReconnect(ip);
+  if (wifi !== "" && wasPaused && !canAutoReconnect(ip)) {
+    ui.connect.disabled = false;
+    ui.connect.textContent = "CONECTAR";
+    setStatus("disconnected", "Desconectado", "Toque em Conectar para configurar a TV.");
+  }
+}
 function scheduleReconnect(ip, reason = "A TV não está disponível.") {
   if (!canRetryConnection(ip) || powerState === "off" || powerState === "turningOff") return;
   clearReconnectTimer();
+
+  if (window.SamsungRemoteNative && powerState === "idle"
+      && (reconnectAttempts >= NATIVE_AUTO_RECONNECT_LIMIT || tvWifiNetwork() === "")) {
+    pauseTvReconnect(ip);
+    return;
+  }
 
   const delays = powerState === "waking" ? WAKE_RECONNECT_DELAYS_MS : RECONNECT_DELAYS_MS;
   const delay = delays[Math.min(reconnectAttempts, delays.length - 1)];
@@ -217,9 +270,17 @@ function scheduleReconnect(ip, reason = "A TV não está disponível.") {
   }, delay);
 }
 function tryAutoReconnect() {
+  refreshTvWifiNetwork();
   const ip = ui.ip.value.trim();
   if (powerState === "off" || powerState === "turningOff") return;
   if (!canRetryConnection(ip) || connected || connecting) return;
+  if (window.SamsungRemoteNative && powerState === "idle") {
+    if (document.visibilityState !== "visible" || pausedTvReconnectIp === ip || reconnectTimer !== null) return;
+    if (lastTvWifiNetwork === "") {
+      pauseTvReconnect(ip);
+      return;
+    }
+  }
   clearReconnectTimer();
   connectToTv({ automatic: true });
 }
@@ -842,6 +903,7 @@ function completeTvConnection(ip, currentSocket) {
   clearTimeout(connectionTimeout);
   clearReconnectTimer();
   reconnectAttempts = 0;
+  pausedTvReconnectIp = null;
   powerState = "idle";
   clearPowerOffTimer();
   clearWakeRetryTimer();
@@ -869,10 +931,12 @@ function completeTvConnection(ip, currentSocket) {
 
 function connectToTv(options = {}) {
   const automatic = options.automatic === true;
+  refreshTvWifiNetwork();
   if (connecting || connected || (automatic && denied)) return;
   if (!automatic) {
     clearReconnectTimer();
     reconnectAttempts = 0;
+    pausedTvReconnectIp = null;
   }
   const ip = ui.ip.value.trim();
   if (!validIPv4(ip)) {
@@ -882,6 +946,10 @@ function connectToTv(options = {}) {
   }
   if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.setTvIp === "function") {
     window.SamsungRemoteNative.setTvIp(ip);
+  }
+  if (window.SamsungRemoteNative && powerState === "idle" && lastTvWifiNetwork === "") {
+    pauseTvReconnect(ip);
+    return;
   }
   if (!window.isSecureContext && location.hostname !== "localhost") {
     setStatus("error", "HTTPS necessário", "Abra o aplicativo por um endereço HTTPS para acessar a TV na rede local.");
@@ -1104,7 +1172,6 @@ function connectToTv(options = {}) {
       ? "A conexão com a TV foi encerrada."
       : "A televisão não respondeu.";
     ui.connect.textContent = "TENTAR AGORA";
-    setStatus("disconnected", "Reconexão automática", `${reason} Vamos tentar novamente.`);
     scheduleReconnect(ip, reason);
   });
 }
@@ -1261,6 +1328,7 @@ function setupInstall() {
 }
 // Android may resume an existing WebView without issuing a fresh pageshow.
 window.resumeTvConnection = () => tryAutoReconnect();
+window.tvWifiNetworkChanged = () => tryAutoReconnect();
 
 function handleConnectionOffline() {
   // The Android remote speaks to the TV over the LAN, not the internet.
@@ -1291,6 +1359,7 @@ function init() {
   ui.ip.addEventListener("input", () => {
     clearReconnectTimer();
     reconnectAttempts = 0;
+    pausedTvReconnectIp = null;
     updateCertificateLink();
     ui.connect.disabled = false;
     ui.connect.textContent = isCertificatePending(ui.ip.value.trim()) ? "CONTINUAR CONEXÃO" : "CONECTAR";
@@ -1326,7 +1395,7 @@ function init() {
   window.addEventListener("pageshow", tryAutoReconnect);
   window.addEventListener("offline", handleConnectionOffline);
   window.addEventListener("online", () => {
-    showToast("Rede disponível.");
+    if (!window.SamsungRemoteNative) showToast("Rede disponível.");
     tryAutoReconnect();
   });
 
