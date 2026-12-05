@@ -12,7 +12,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=20">
 <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=21">
 <link rel="apple-touch-icon" href="./icons/icon-192.png?v=20">
-<link rel="stylesheet" href="./styles.css?v=25">
+<link rel="stylesheet" href="./styles.css?v=26">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
@@ -76,7 +76,7 @@
 <button class="digital-btn dir-right" type="button" aria-label="Navegar para direita" data-key="KEY_RIGHT" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
 <button class="digital-btn dir-down" type="button" aria-label="Navegar para baixo" data-key="KEY_DOWN" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button></div>
   <div class="navigation-row"><button class="digital-btn " type="button" aria-label="Voltar" data-key="KEY_RETURN"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8 5 12l4 4M5 12h9a5 5 0 0 1 0 10"/></svg><span class="nav-label">Voltar</span></button><button class="digital-btn " type="button" aria-label="Home" data-key="KEY_HOME"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M6 10v10h12V10M10 20v-6h4v6"/></svg><span class="nav-label">Home</span></button><span class="play-unavailable" aria-label="Play/Pause indispon&#237;vel nesta vers&#227;o"><span aria-hidden="true">&#9654;&#10074;&#10074;</span><small>Indispon&#237;vel</small></span></div>
-  <div class="rocker-row"><div class="rocker"><button class="digital-btn " type="button" aria-label="Aumentar volume" data-key="KEY_VOLUP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>VOL</span><button class="digital-btn " type="button" aria-label="Diminuir volume" data-key="KEY_VOLDOWN" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></div><button class="digital-btn mute" type="button" aria-label="Mudo" data-key="KEY_MUTE"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4l5-4v12l-5-4H4zM17 10l4 4m0-4-4 4"/></svg></button><div class="rocker"><button class="digital-btn " type="button" aria-label="Aumentar canal" data-key="KEY_CHUP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button><span>CH</span><button class="digital-btn " type="button" aria-label="Diminuir canal" data-key="KEY_CHDOWN" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button></div></div>
+  <div class="rocker-row"><div class="rocker"><button class="digital-btn " type="button" aria-label="Aumentar volume" data-key="KEY_VOLUP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span>VOL</span><button class="digital-btn " type="button" aria-label="Diminuir volume" data-key="KEY_VOLDOWN" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button></div><div class="voice-controls"><button class="digital-btn mute" type="button" aria-label="Mudo" data-key="KEY_MUTE"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h4l5-4v12l-5-4H4zM17 10l4 4m0-4-4 4"/></svg></button><button class="digital-btn voice-button" id="voiceButton" type="button" aria-label="Comando de voz" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 10.5v1a6.5 6.5 0 0 0 13 0v-1M12 18v3.5m-3 0h6"/></svg></button></div><div class="rocker"><button class="digital-btn " type="button" aria-label="Aumentar canal" data-key="KEY_CHUP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button><span>CH</span><button class="digital-btn " type="button" aria-label="Diminuir canal" data-key="KEY_CHDOWN" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg></button></div></div>
   <div class="app-row"><div><button class="digital-btn app-btn" type="button" aria-label="Abrir YouTube" data-app="YOUTUBE"><span class="youtube-logo" aria-hidden="true">&#9654;</span><span>YouTube</span></button><button class="digital-btn app-btn" type="button" aria-label="Abrir Netflix" data-app="NETFLIX"><span class="netflix-symbol" aria-hidden="true">N</span><span>Netflix</span></button></div></div>
 
 </section>
@@ -142,6 +142,6 @@
     <button class="guide-continue-button" id="continueConnectionButton" type="button">Continuar</button>
   </div>
 </dialog>
-<script src="./app.js?v=47" defer></script>
+<script src="./app.js?v=48" defer></script>
 </body>
 </html>

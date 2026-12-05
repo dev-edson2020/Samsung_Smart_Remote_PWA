@@ -18,6 +18,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.speech.RecognizerIntent;
 import android.widget.Toast;
 import android.webkit.JavascriptInterface;
 import android.net.http.SslCertificate;
@@ -45,6 +46,7 @@ import java.net.URL;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -52,6 +54,9 @@ public class MainActivity extends Activity {
     private static final String TAG = "SamsungSmartRemote";
     private static final String PREFS = "samsung_remote_native";
     private static final String PREF_TV_IP = "tv_ip";
+    private static final int REQUEST_VOICE = 7103;
+    private static final String PREF_VOICE_DISCLOSURE = "voice_disclosure_accepted";
+    private int pendingVoiceRequest;
     private static final String PREF_TV_MAC_PREFIX = "tv_mac:";
     private static final String PREF_CERT_PREFIX = "tv_cert_sha256:";
 
@@ -382,15 +387,64 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String fetchTvWifiMac(String ip) throws Exception {
-        String mac = fetchTvDevice(ip, 4000).optString("wifiMac", "");
-        if (!WakeOnLan.isValidMacAddress(mac)) {
-            throw new IllegalStateException("A TV não informou um endereço MAC Wi-Fi válido.");
+    private void returnVoiceInput(int id, String phrase, boolean unavailable) {
+        if (pendingVoiceRequest != id) return;
+        pendingVoiceRequest = 0;
+        WebView active = webView;
+        if (active == null || isFinishing() || isDestroyed()) return;
+        active.evaluateJavascript(
+                "if (window.receiveTvVoiceInput) window.receiveTvVoiceInput(" + id + ","
+                        + (phrase == null ? "null" : JSONObject.quote(phrase)) + "," + unavailable + ");", null);
+    }
+
+    private void openVoiceRecognizer(int id) {
+        if (pendingVoiceRequest != id || isFinishing() || isDestroyed()) return;
+        Intent speech = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        speech.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        speech.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+        speech.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        speech.putExtra(RecognizerIntent.EXTRA_PROMPT, "Diga um comando, como: abaixe o volume");
+        try {
+            startActivityForResult(speech, REQUEST_VOICE);
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            returnVoiceInput(id, null, true);
         }
-        return mac.toUpperCase(Locale.US).replace('-', ':');
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_VOICE || pendingVoiceRequest == 0) return;
+        ArrayList<String> results = resultCode == RESULT_OK && data != null
+                ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+        String phrase = results == null || results.isEmpty() ? null : results.get(0);
+        if (phrase != null && phrase.length() > 160) phrase = null;
+        returnVoiceInput(pendingVoiceRequest, phrase, false);
     }
 
     private final class RemoteBridge {
+        @JavascriptInterface
+        public void startVoiceInput(int id) {
+            if (id <= 0) return;
+            runOnUiThread(() -> {
+                if (!foreground || pendingVoiceRequest != 0 || isFinishing() || isDestroyed()) return;
+                pendingVoiceRequest = id;
+                if (preferences.getBoolean(PREF_VOICE_DISCLOSURE, false)) {
+                    openVoiceRecognizer(id);
+                    return;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Comando de voz")
+                        .setMessage("O reconhecimento de voz do Android pode enviar o áudio ao seu provedor. O Samsung Remote não grava áudio e só recebe o texto do comando.")
+                        .setNegativeButton("Cancelar", (dialog, which) -> returnVoiceInput(id, null, false))
+                        .setPositiveButton("Continuar", (dialog, which) -> {
+                            preferences.edit().putBoolean(PREF_VOICE_DISCLOSURE, true).apply();
+                            openVoiceRecognizer(id);
+                        })
+                        .setOnCancelListener(dialog -> returnVoiceInput(id, null, false))
+                        .show();
+            });
+        }
         @JavascriptInterface
         public String getTvWifiNetwork() {
             // This is a temporary Android network handle, not the name or MAC of the Wi-Fi.
@@ -454,19 +508,32 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void rememberTv(String ip) {
+        public void rememberTv(String ip, int capabilityId) {
             if (!isPrivateIpv4(ip)) return;
             ioExecutor.execute(() -> {
+                boolean supportsVoice = false;
                 try {
-                    String mac = fetchTvWifiMac(ip);
-                    preferences.edit()
-                            .putString(PREF_TV_IP, ip)
-                            .putString(PREF_TV_MAC_PREFIX + ip, mac)
-                            .apply();
-                    Log.i(TAG, "Endereço MAC Wi-Fi da TV salvo para uso no Wake-on-LAN.");
+                    JSONObject device = fetchTvDevice(ip, 4000);
+                    supportsVoice = device.optBoolean("VoiceSupport", false);
+                    String mac = device.optString("wifiMac", "");
+                    if (WakeOnLan.isValidMacAddress(mac)) {
+                        preferences.edit()
+                                .putString(PREF_TV_IP, ip)
+                                .putString(PREF_TV_MAC_PREFIX + ip, mac.toUpperCase(Locale.US).replace('-', ':'))
+                                .apply();
+                        Log.i(TAG, "Endereço MAC Wi-Fi da TV salvo para uso no Wake-on-LAN.");
+                    }
                 } catch (Exception error) {
-                    Log.w(TAG, "Não foi possível salvar o MAC Wi-Fi da TV nesta conexão.", error);
+                    Log.w(TAG, "Não foi possível ler os dados da TV nesta conexão.", error);
                 }
+                final boolean available = supportsVoice;
+                runOnUiThread(() -> {
+                    WebView active = webView;
+                    if (active == null || !ip.equals(expectedTvIp) || capabilityId <= 0) return;
+                    active.evaluateJavascript(
+                            "if (window.receiveTvVoiceSupport) window.receiveTvVoiceSupport("
+                                    + capabilityId + "," + available + ");", null);
+                });
             });
         }
 
