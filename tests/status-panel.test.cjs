@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = readFileSync(process.env.APP_JS || './app.js', 'utf8');
 assert.match(source, /\ninit\(\);\s*$/);
 
-function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map(), wifi = 'home'} = {}) {
+function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(), local = new Map(), nativeIp = '', wifi = 'home'} = {}) {
   const nodes = new Map(), timers = new Map(), sockets = [];
   let timerId = 0, now = 0, wakes = 0;
   const powerRequests = [];
@@ -54,6 +54,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
   ctx.isSecureContext = true;
   ctx.SamsungRemoteNative = { setTvIp() {}, rememberTv() {}, wakeTv() { wakes++; return Array.isArray(wakeResult) ? (wakeResult[wakes - 1] ?? 'sent') : wakeResult; },
     getTvWifiNetwork: () => wifi,
+    getSavedTvIp: () => nativeIp,
     getTvToken: ip => savedTokens.get(ip) ?? '',
     saveTvToken: (ip, token) => savedTokens.set(ip, token),
     clearTvToken: ip => savedTokens.delete(ip),
@@ -83,6 +84,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     connect: () => ctx.connectToTv(),
     setVisible: visible => { ctx.document.visibilityState = visible ? 'visible' : 'hidden'; },
     resumeNative: () => ctx.resumeTvConnection?.(),
+    restoreIp: () => { node('tvIp').value = ctx.savedTvIp(); },
     wifiChange: next => { wifi = next; ctx.tvWifiNetworkChanged?.(); },
     netOffline: () => { ctx.navigator.onLine = false; ctx.handleConnectionOffline?.(); },
     launch: name => ctx.launchApp(name),
@@ -716,4 +718,37 @@ test('an unpaired user can retry manually after Wi-Fi becomes available', () => 
   assert.equal(t.sockets.length, 0);
   t.connect();
   assert.equal(t.sockets.length, 1);
+});
+
+
+test('cold start with missing web storage uses the saved Android IP and its paired token', () => {
+  const ip = '192.168.1.19';
+  const t = setup({nativeIp: ip, savedTokens: new Map([[ip, 'saved-token']])});
+  t.restoreIp();
+  t.resumeNative();
+  assert.equal(t.sockets.length, 1);
+  const url = new URL(t.sockets[0].url);
+  assert.equal(url.hostname, ip);
+  assert.equal(url.searchParams.get('token'), 'saved-token');
+});
+
+test('a later channel-connect event cannot replace the token agreed during the handshake', () => {
+  const ip = '192.168.1.4';
+  const savedTokens = new Map();
+  const t = setup({savedTokens});
+  const s = t.paired('original');
+  s.pair('different-client-token');
+  assert.equal(savedTokens.get(ip), 'original');
+  const restarted = setup({savedTokens});
+  restarted.resumeNative();
+  assert.equal(new URL(restarted.sockets[0].url).searchParams.get('token'), 'original');
+});
+
+test('a shortcut on a TV that sent no reusable token cannot open another pairing prompt', async () => {
+  const t = setup();
+  const s = t.paired('');
+  assert.match(t.node('statusDetail').textContent, /não enviou uma autorização reutilizável/);
+  await t.launch('NETFLIX');
+  assert.equal(t.sockets.length, 1);
+  assert.ok(s.sent.some(m => m.params?.event === 'ed.apps.launch'));
 });

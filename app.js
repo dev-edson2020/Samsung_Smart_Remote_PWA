@@ -102,6 +102,17 @@ function clearPowerOffTimer() {
 const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000, 30000];
 const WAKE_RECONNECT_DELAYS_MS = [1500, 2500, 3500, 5000];
 
+function savedTvIp() {
+  try {
+    const webIp = localStorage.getItem("samsung-smart-remote-tv-ip");
+    if (validIPv4(webIp)) return webIp;
+  } catch {}
+  try {
+    const nativeIp = window.SamsungRemoteNative?.getSavedTvIp?.();
+    if (validIPv4(nativeIp)) return nativeIp;
+  } catch {}
+  return DEFAULT_TV_IP;
+}
 function tokenKey(ip) { return `samsung-smart-remote-token:${ip}`; }
 function hasSavedAuthorization(ip) {
   return Boolean(getToken(ip));
@@ -726,6 +737,9 @@ function ensureAppControlSocket(ip) {
     return Promise.resolve(appControlSocket);
   }
   if (appControlPromise) return appControlPromise;
+  const token = getToken(ip);
+  // A shortcut must never start another authorization on the TV.
+  if (!token) return Promise.reject(new Error("Sem autorização salva para o canal de aplicativos."));
 
   appControlPromise = new Promise((resolve, reject) => {
     let settled = false;
@@ -739,8 +753,7 @@ function ensureAppControlSocket(ip) {
 
     const params = new URLSearchParams();
     params.set("name", btoa(APP_NAME));
-    const token = getToken(ip);
-    if (token) params.set("token", token);
+    params.set("token", token);
     const url = `wss://${ip}:8002/api/v2?${params.toString()}`;
 
     let control;
@@ -907,9 +920,7 @@ function completeTvConnection(ip, currentSocket) {
   powerState = "idle";
   clearPowerOffTimer();
   clearWakeRetryTimer();
-  if (!hasSavedAuthorization(ip)) {
-    console.warn("A TV conectou, mas não forneceu um token reutilizável para este aplicativo.");
-  }
+  const approvalSaved = hasSavedAuthorization(ip);
   clearPowerActionPending();
   if (typeof window.SamsungRemoteNative?.rememberTv === "function") {
     window.SamsungRemoteNative.rememberTv(ip);
@@ -919,7 +930,9 @@ function completeTvConnection(ip, currentSocket) {
   denied = false;
   ui.connect.disabled = true;
   ui.connect.textContent = "CONECTADO";
-  setStatus("connected", "Conectado à TV", "Controle pronto para uso.");
+  setStatus("connected", "Conectado à TV", approvalSaved
+    ? "Controle pronto para uso."
+    : "A TV não enviou uma autorização reutilizável.");
   ui.caption.textContent = "Toque ou clique nos botões do controle";
   try {
     currentSocket.send(JSON.stringify({
@@ -996,6 +1009,7 @@ function connectToTv(options = {}) {
   const url = `wss://${ip}:8002/api/v2/channels/samsung.remote.control?${params.toString()}`;
 
   let socketOpened = false;
+  let handshakeReceived = false;
   try { socket = new WebSocket(url); }
   catch {
     connecting = false;
@@ -1058,6 +1072,9 @@ function connectToTv(options = {}) {
     const eventName = message.event || "";
     const data = message.data || {};
     if (eventName === "ms.channel.connect") {
+      // Only the initial handshake belongs to this connection, not later joins.
+      if (handshakeReceived) return;
+      handshakeReceived = true;
       const authorization = tokenFromChannelConnect(data);
       if (authorization) saveToken(ip, authorization);
       if (powerState === "waking") {
@@ -1350,8 +1367,7 @@ function registerServiceWorker() {
 }
 function init() {
   restoreWakeReport();
-  try { ui.ip.value = localStorage.getItem("samsung-smart-remote-tv-ip") || DEFAULT_TV_IP; }
-  catch { ui.ip.value = DEFAULT_TV_IP; }
+  ui.ip.value = savedTvIp();
   if (window.SamsungRemoteNative && typeof window.SamsungRemoteNative.setTvIp === "function") {
     window.SamsungRemoteNative.setTvIp(ui.ip.value.trim());
   }

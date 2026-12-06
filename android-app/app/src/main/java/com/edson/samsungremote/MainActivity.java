@@ -426,6 +426,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getSavedTvIp() {
+            return preferences.getString(PREF_TV_IP, "");
+        }
+
+        @JavascriptInterface
         public String getTvToken(String ip) {
             if (!isPrivateIpv4(ip)) return "";
             String token = preferences.getString(TvTokenStore.preferenceKey(ip), "");
@@ -436,8 +441,14 @@ public class MainActivity extends Activity {
         public void saveTvToken(String ip, String token) {
             if (!isPrivateIpv4(ip)) return;
             String normalized = TvTokenStore.normalize(token);
-            if (normalized == null) return;
-            preferences.edit().putString(TvTokenStore.preferenceKey(ip), normalized).apply();
+            if (normalized == null || !ip.equals(expectedTvIp)) return;
+            // The JS bridge runs off the UI thread. Persist approval before reporting connected.
+            if (!preferences.edit()
+                    .putString(PREF_TV_IP, ip)
+                    .putString(TvTokenStore.preferenceKey(ip), normalized)
+                    .commit()) {
+                Log.w(TAG, "Não foi possível gravar a autorização da TV.");
+            }
         }
 
         @JavascriptInterface
