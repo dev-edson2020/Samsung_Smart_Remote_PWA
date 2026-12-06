@@ -28,7 +28,28 @@
  .app-shell{position:relative;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
  .topbar{min-height:38px}.brand-icon{width:30px;height:30px}.top-actions{gap:8px}.connection-indicator{font-size:9px;max-width:130px}.connection-indicator span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .mobile-settings{display:grid!important;place-items:center;order:3;width:36px;height:36px;border:1px solid #333b50;border-radius:50%;background:#1b1e2b;color:#dbe2f3;cursor:pointer}.mobile-settings svg,.digital-btn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.mobile-settings[aria-expanded=true]{border-color:#9388f8;color:#c3baff}.install-button{order:2;min-height:34px}.connection-indicator{order:1}
- .workspace{position:relative;flex:1;display:flex;min-height:0;padding:8px 0 0;gap:0}.remote-stage{display:none}.connection-column{display:none;position:absolute;z-index:10;top:4px;right:0;width:min(100%,390px);padding:16px;border:1px solid #394052;border-radius:16px;background:#171a25;box-shadow:0 16px 36px #000a}.connection-column.connection-open{display:block}.connection-panel .field-label{display:block;grid-column:1/-1;margin-bottom:8px}.connection-panel .status-detail{grid-column:1/-1;margin:10px 0 8px;font-size:12px}.connection-panel .certificate-link{grid-column:1/-1;grid-row:auto;white-space:normal;margin:2px 0 0;font-size:12px}.connection-panel .small-note{display:block;grid-column:1/-1;margin-top:10px;font-size:12px}
+ .workspace{position:relative;flex:1;display:flex;min-height:0;padding:8px 0 0;gap:0}.remote-stage{display:none}.connection-column{display:none;position:absolute;z-index:10;top:4px;right:0;width:min(100%,390px);max-height:min(60dvh,420px);overflow-y:auto;overscroll-behavior:contain;padding:16px;border:1px solid #394052;border-radius:16px;background:#171a25;box-shadow:0 16px 36px #000a}.connection-column.connection-open{display:block}.connection-panel .field-label{display:block;grid-column:1/-1;margin-bottom:8px}.connection-panel .status-detail{grid-column:1/-1;margin:10px 0 8px;font-size:12px}.connection-panel .certificate-link{grid-column:1/-1;grid-row:auto;white-space:normal;margin:2px 0 0;font-size:12px}.connection-panel .small-note{display:block;grid-column:1/-1;margin-top:10px;font-size:12px}
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .panel-heading,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel h1,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .panel-description,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .field-label,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .connection-row,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .status-detail,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .certificate-link,
+  .connection-column.connection-open.tv-connected:not(.connection-confirming) .connection-panel .small-note{display:none!important}
+  .connection-column.connection-open.tv-connected .connection-panel .connection-state{
+    display:flex!important;
+    grid-column:1/-1;
+    align-items:center;
+    min-height:48px;
+    margin:0;
+    padding:12px 14px;
+    border:1px solid #285b45;
+    border-radius:12px;
+    background:#10251d;
+    color:#b9f4d2;
+    font-size:14px;
+  }
  .digital-remote{display:flex!important;flex:1;min-height:0;width:min(100%,420px);margin:0 auto;flex-direction:column;justify-content:space-between;align-items:center;gap:clamp(5px,1.1dvh,12px)}
  .digital-heading{width:100%;display:flex;justify-content:space-between;align-items:end;padding:0 3px}.digital-heading div{display:flex;flex-direction:column;gap:2px}.digital-heading div>span,.app-row>span{font-size:9px;letter-spacing:.16em;font-weight:700;color:#999fb2}.digital-heading strong{font-size:16px;letter-spacing:-.02em}.digital-subtitle{font-size:11px;color:#9ca5b6}
  .quick-row,.navigation-row{display:flex;align-items:center;justify-content:space-between;width:min(100%,310px)}.navigation-row{width:min(80%,235px)}
@@ -697,49 +718,6 @@
 }
 
 
-/* DESKTOP POWER BUTTON v15 — botão Power no canto superior esquerdo do controle.
-   Exclusivo para desktop; o botão Power do cabeçalho mobile permanece intacto. */
-.desktop-power { display:none; }
-@media (min-width:701px) {
-  .digital-remote { position:relative; }
-  .digital-remote .desktop-power {
-    display:grid;
-    place-items:center;
-    position:absolute;
-    top:14px;
-    left:14px;
-    z-index:5;
-    width:44px;
-    height:44px;
-    padding:0;
-    border:1px solid #65333e;
-    border-radius:50%;
-    background:linear-gradient(145deg,#302126,#1d191d);
-    color:#ef5967;
-    box-shadow:0 4px 12px #0008,0 0 10px #e5393520;
-  }
-  .digital-remote .desktop-power svg {
-    width:21px;
-    height:21px;
-    fill:none;
-    stroke:currentColor;
-    stroke-width:1.9;
-    stroke-linecap:round;
-    stroke-linejoin:round;
-  }
-  .digital-remote .desktop-power:hover {
-    border-color:#8b3d49;
-    background:linear-gradient(145deg,#3a252b,#241b20);
-    color:#ff6674;
-  }
-  .digital-remote .desktop-power:active { transform:scale(.95); }
-  .digital-remote .desktop-power:focus-visible {
-    outline:2px solid #1d63ff;
-    outline-offset:3px;
-  }
-}
-
-
 /* DESKTOP NO-SCROLL AND COPYRIGHT v16.
    Ajusta somente desktop; o layout mobile aprovado permanece intacto. */
 @media (min-width:701px) {
@@ -930,7 +908,99 @@
   .guide-continue-button { min-height:46px; font-size:11px; }
 }
 
-/* Aviso de conexão bem-sucedida: aparece por 2 segundos e some sem encerrar a conexão. */
+/* Feedback temporário: o status compacto permanece no topo; o painel fecha após conectar. */
 .connection-feedback-hidden {
   display:none !important;
 }
+
+
+.connection-panel .connection-title { display:flex; align-items:center; gap:8px; }
+.connection-title svg { width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linejoin:round; }
+@media (max-width:700px) {
+  .connection-panel .connection-title { grid-column:1/-1; margin:0 0 12px; font-size:15px; }
+  .connection-panel .connection-state[data-state=connecting],
+  .connection-column.connection-confirming .connection-panel .connection-state {
+    display:flex; grid-column:1/-1; margin:10px 0 0;
+  }
+}
+
+/* The primary connection action sits on the same axis as the OK pad. */
+.topbar .mobile-power { order:4; }
+.connect-cta-row { display:flex; justify-content:center; width:100%; flex:none; }
+.connect-cta-row[hidden], .connection-scrim { display:none; }
+.connect-cta {
+  position:relative; isolation:isolate;
+  display:inline-flex; justify-content:center; align-items:center; gap:6px;
+  min-height:44px; padding:0 12px; border:0; background:none; cursor:pointer;
+  font:inherit; font-size:12px; font-weight:650; color:#d3e1ff;
+}
+.connect-cta::before {
+  content:""; position:absolute; top:50%; left:0; right:0; height:30px;
+  transform:translateY(-50%); z-index:-1; pointer-events:none;
+  border-radius:999px; background:#233a62;
+}
+.connect-cta:hover::before, .connect-cta[aria-expanded=true]::before { background:#2c4978; }
+.connect-cta:active::before { background:#34568e; }
+.connect-cta:focus-visible { outline:2px solid #9bbaff; outline-offset:3px; }
+.connect-cta svg {
+  width:15px; height:15px; flex:none; fill:none; stroke:currentColor;
+  stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round;
+}
+@media (min-width:701px) {
+  .connect-cta { min-height:32px; }
+}
+@media (max-width:700px) {
+  .workspace .connection-column.connection-open ~ .connection-scrim {
+    display:block; position:absolute; inset:0; z-index:9; background:transparent;
+    touch-action:none;
+  }
+}
+
+@media (max-width:380px) {
+  .topbar .brand-copy { min-width:0; }
+  .topbar .brand-mobile { overflow:hidden; text-overflow:ellipsis; }
+  .topbar .top-actions { flex:none; gap:5px; }
+  .topbar .install-button { width:34px; padding:0; font-size:0; }
+  .topbar .install-button::before { content:"↓"; font-size:16px; }
+}
+
+/* Show the whole compact connection label and make a quick tap visible. */
+@media (max-width:700px) {
+  .topbar .connection-indicator {
+    max-width:min(170px, calc(100% - 140px));
+    font-size:10px;
+    line-height:1.15;
+  }
+  .topbar .connection-indicator #connectionLabel {
+    overflow:visible;
+    text-overflow:clip;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+}
+.topbar .mobile-power .digital-btn.power:is(:active, .power-pressed) {
+  transform:scale(.88);
+  color:#fff2f4;
+  background:#8a2835;
+  border-color:#ff778a;
+  box-shadow:0 0 0 4px #ff53634d, 0 0 18px #ff53637a;
+}
+@media (prefers-reduced-motion:reduce) {
+  .topbar .mobile-power .digital-btn.power { transition:none; }
+  .topbar .mobile-power .digital-btn.power:is(:active, .power-pressed) { transform:none; }
+}
+
+.connection-panel .wake-report {
+  grid-column:1/-1;
+  margin:8px 0 0;
+  padding:10px 11px;
+  border:1px solid #3e5269;
+  border-radius:9px;
+  color:#d9e4f3;
+  background:#172434;
+  font-size:12px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.connection-panel .wake-report p { margin:4px 0 0; }
+.connection-column.tv-connected .wake-report { display:none; }
