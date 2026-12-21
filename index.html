@@ -12,23 +12,22 @@
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=20">
 <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=21">
 <link rel="apple-touch-icon" href="./icons/icon-192.png?v=20">
-<link rel="stylesheet" href="./styles.css?v=19">
+<link rel="stylesheet" href="./styles.css?v=25">
 <title>Samsung Smart Remote</title>
 </head>
 <body>
 <div class="app-shell">
 <header class="topbar">
   <a class="brand" href="./" aria-label="Samsung Smart Remote - Início">
-    <img src="./icons/icon-192.png?v=20" alt="" class="brand-icon">
+    <img src="./assets/brand-remote-black.svg" alt="" class="brand-icon">
     <span class="brand-copy"><strong class="brand-desktop">SAMSUNG</strong><strong class="brand-mobile">SAMS TV REMOTE</strong><small>SMART REMOTE</small></span>
   </a>
   <div class="top-actions">
     <div class="mobile-power"><button class="digital-btn power" type="button" aria-label="Ligar / desligar" data-key="KEY_POWER"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 5.8a8 8 0 1 0 11.4 0"/></svg></button></div>
-    <button class="mobile-settings" style="display:none" id="mobileSettings" type="button" aria-expanded="false" aria-controls="connectionColumn" aria-label="Configurações de conexão"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></svg></button>
     <div class="connection-indicator" id="connectionBadge" data-state="disconnected">
       <span class="status-dot"></span><span id="connectionLabel">DESCONECTADO</span>
     </div>
-    <button class="install-button" id="installButton" type="button" hidden>↓ Instalar</button>
+    <button class="install-button" id="installButton" type="button" aria-label="Instalar aplicativo" title="Instalar aplicativo" hidden>↓ Instalar</button>
   </div>
 </header>
 
@@ -36,7 +35,7 @@
 <aside class="side-column connection-column" id="connectionColumn">
 <section class="panel connection-panel">
   <div class="panel-heading"><span class="eyebrow">SUA TELEVISÃO</span><span class="panel-icon">⌁</span></div>
-  <h1>Conexão</h1>
+  <h1 class="connection-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m9.5 3-.8 2.3-2 .9-2.2-1-1.9 3.3 1.5 1.9v2.2l-1.5 1.9 1.9 3.3 2.2-1 2 .9.8 2.3h4l.8-2.3 2-.9 2.2 1 1.9-3.3-1.5-1.9v-2.2l1.5-1.9-1.9-3.3-2.2 1-2-.9-.8-2.3z" transform="translate(0 1)"/></svg> Configurações de conexão</h1>
   <p class="panel-description">Conecte o controle à mesma rede Wi-Fi da sua Samsung.</p>
   <label class="field-label" for="tvIp">Endereço IP da TV</label>
   <div class="connection-row">
@@ -45,8 +44,11 @@
   </div>
   <div class="connection-state" id="connectionState" data-state="disconnected"><span class="state-dot"></span><span id="statusText">Desconectado</span></div>
   <p class="status-detail" id="statusDetail" aria-live="polite">Pronto para conectar à TV.</p>
+  <div id="lastWakeReport" class="wake-report" hidden>
+    <strong>Última falha ao ligar</strong>
+    <p id="lastWakeReportText"></p>
+  </div>
 
-  <p class="small-note">Na primeira conexão, siga as instruções que aparecem na tela para liberar o acesso à TV.</p>
 </section>
 <section class="panel desktop-only">
   <span class="eyebrow">ATALHOS</span><h2>Use também o teclado</h2>
@@ -59,12 +61,15 @@
   </div>
 </section>
 </aside>
-
+<div class="connection-scrim" id="connectionScrim" aria-hidden="true"></div>
 
 <section class="digital-remote" style="display:none" aria-label="Controle remoto digital">
-  <button class="digital-btn power desktop-power" type="button" aria-label="Ligar / desligar" title="Ligar / desligar" data-key="KEY_POWER">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 5.8a8 8 0 1 0 11.4 0"/></svg>
-  </button>
+  <div class="connect-cta-row" id="connectCta">
+    <button class="connect-cta" id="mobileSettings" type="button" aria-expanded="false" aria-controls="connectionColumn">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+      <span>Conectar à TV</span>
+    </button>
+  </div>
   <div class="direction-pad" aria-label="Navega&#231;&#227;o"><button class="digital-btn dir-up" type="button" aria-label="Navegar para cima" data-key="KEY_UP" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></button>
 <button class="digital-btn dir-left" type="button" aria-label="Navegar para esquerda" data-key="KEY_LEFT" data-repeat="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
 <button class="digital-btn dir-ok" type="button" aria-label="OK / Confirmar" data-key="KEY_ENTER"><span>OK</span></button>
@@ -94,16 +99,11 @@
   <div class="info-row"><span>Aplicativo</span><strong>Samsung Smart Remote</strong></div>
 </section>
 <section class="panel help-panel">
-  <span class="eyebrow">PRIMEIRO ACESSO</span><h2>Se não conectar</h2>
+  <span class="eyebrow">AJUDA</span><h2>Se não conectar</h2>
   <ol>
-    <li>Deixe a TV e o celular/notebook conectados à mesma rede Wi-Fi.</li>
-    <li>No controle, toque em <strong>Conectar</strong>.</li>
-    <li>A página da TV abrirá automaticamente em outra aba.</li>
-    <li>No Chrome, toque em <strong>Avançado</strong> e depois em <strong>Acessar 192.168.1.4 (não seguro)</strong>.</li>
-    <li>Volte para o controle e toque em <strong>Já liberei o acesso — conectar</strong>.</li>
-    <li>Quando a mensagem aparecer na televisão, escolha <strong>Permitir</strong>.</li>
+    <li>Use a mesma rede Wi-Fi da TV.</li>
+    <li>Confira o IP da TV e toque em <strong>Conectar</strong>.</li>
   </ol>
-  <p class="small-note">Você só precisa liberar o acesso uma vez neste aparelho.</p>
 </section>
 </aside>
 </main>
@@ -127,32 +127,21 @@
 <dialog class="install-dialog connection-guide" id="firstConnectionDialog" aria-labelledby="firstConnectionTitle">
   <div class="dialog-content">
     <button class="dialog-close" id="closeFirstConnectionDialog" type="button" aria-label="Fechar">×</button>
-    <span class="eyebrow">CONFIGURAÇÃO ÚNICA</span>
-    <h2 id="firstConnectionTitle">Libere o acesso à sua TV</h2>
-    <p class="guide-intro">A página da TV será aberta automaticamente em outra aba. Siga os passos abaixo e depois volte para concluir.</p>
+    <h2 id="firstConnectionTitle">Primeiro acesso à TV</h2>
     <p class="guide-open-status" id="guideOpenStatus" role="status" aria-live="polite">Abrindo a página da TV...</p>
     <ol class="guide-steps">
       <li>
         <span class="guide-step-number">1</span>
-        <div><strong>Na página da TV</strong><p>Se aparecer “Sua conexão não é particular”, toque em <b>Avançado</b>.</p></div>
+        <div><strong>Na aba da TV</strong><p>Confira se o IP é o da sua TV. Se aparecer um aviso, toque em <b>Avançado</b> e depois em <b id="certificateTarget">Acessar 192.168.1.4 (não seguro)</b>.</p></div>
       </li>
       <li>
         <span class="guide-step-number">2</span>
-        <div><strong>Na tela “Sua conexão não é particular”</strong><p>Toque em <b>Avançado</b> e depois em <b id="certificateTarget">Acessar 192.168.1.4 (não seguro)</b>.</p></div>
-      </li>
-      <li>
-        <span class="guide-step-number">3</span>
-        <div><strong>Volte para o Samsung Smart Remote</strong><p>Retorne a esta tela e toque em <b>JÁ LIBEREI O ACESSO — CONECTAR</b>.</p></div>
-      </li>
-      <li>
-        <span class="guide-step-number">4</span>
-        <div><strong>Confirme na televisão</strong><p>Quando a TV mostrar o pedido de conexão, escolha <b>Permitir</b>.</p></div>
+        <div><strong>Volte ao controle e toque em Continuar.</strong></div>
       </li>
     </ol>
-    <button class="guide-continue-button" id="continueConnectionButton" type="button">JÁ LIBEREI O ACESSO — CONECTAR</button>
-    <p class="guide-note">Você só precisa fazer isso uma vez neste aparelho.</p>
+    <button class="guide-continue-button" id="continueConnectionButton" type="button">Continuar</button>
   </div>
 </dialog>
-<script src="./app.js?v=29" defer></script>
+<script src="./app.js?v=47" defer></script>
 </body>
 </html>
