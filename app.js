@@ -36,6 +36,8 @@ let powerActionTimer = null;
 let powerState = "idle"; // idle | turningOff | off | waking
 let powerOffTimer = null;
 let wakeRetryTimer = null;
+let wakeManualTimer = null, wakeManualAvailable = false;
+const WAKE_MANUAL_DELAY_MS = 8000;
 let wakeAttempts = 0;
 let wakeTrace = null;
 let standbyLink = null, wakeReuseTimer = null;
@@ -81,7 +83,17 @@ function setPowerActionPending(durationMs, onTimeout = null) {
     if (typeof onTimeout === "function") onTimeout();
   }, durationMs);
 }
+function offerManualWakeConnection() {
+  if (powerState !== "waking" || !window.SamsungRemoteNative) return;
+  wakeManualAvailable = true;
+  $("connectCta").hidden = false;
+  ui.connect.disabled = false;
+  ui.connect.textContent = "CONECTAR AGORA";
+}
 function clearPowerActionPending() {
+  clearTimeout(wakeManualTimer);
+  wakeManualTimer = null;
+  wakeManualAvailable = false;
   powerActionPending = false;
   clearTimeout(powerActionTimer);
   powerActionTimer = null;
@@ -217,7 +229,9 @@ function pauseTvReconnect(ip) {
   pausedTvReconnectIp = ip;
   ui.connect.disabled = false;
   ui.connect.textContent = "TENTAR AGORA";
-  setStatus("disconnected", "TV não encontrada", "Confira se o celular está no mesmo Wi-Fi da TV.");
+  setStatus("disconnected", "TV não encontrada", tvWifiNetwork() === ""
+    ? "Conecte o celular ao mesmo Wi-Fi da TV."
+    : `Sem resposta no IP ${ip}. Toque em Conectar à TV para conferir o IP e tentar novamente.`);
 }
 function refreshTvWifiNetwork() {
   const wifi = tvWifiNetwork();
@@ -268,8 +282,8 @@ function scheduleReconnect(ip, reason = "A TV não está disponível.") {
     waking
       ? "A televisão ainda está iniciando. Nova tentativa automática em instantes."
       : `${reason} Nova tentativa em ${Math.ceil(delay / 1000)} segundos.`);
-  ui.connect.disabled = waking;
-  ui.connect.textContent = waking ? "LIGANDO..." : "TENTAR AGORA";
+  ui.connect.disabled = waking && !wakeManualAvailable;
+  ui.connect.textContent = waking ? (wakeManualAvailable ? "CONECTAR AGORA" : "LIGANDO...") : "TENTAR AGORA";
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
@@ -344,7 +358,7 @@ function setStatus(state, label, detail) {
 
   // Standby is intentional: Power wakes the paired TV without opening setup.
   $("connectCta").hidden = connected || state === "connected"
-    || powerState === "waking" || powerState === "turningOff" || powerState === "off";
+    || (powerState === "waking" && !wakeManualAvailable) || powerState === "turningOff" || powerState === "off";
 
   const connectionColumn = $("connectionColumn");
   if (connectionColumn) connectionColumn.classList.toggle("tv-connected", state === "connected");
@@ -436,8 +450,8 @@ window.receiveTvPowerState = (request, state) => {
   clearTimeout(wakeProbeTimer);
   wakeProbeRequest = 0;
   // A fresh, authorized channel is usable even when the TV's power API
-  // explicitly reports no state. No reply at all is not equivalent evidence.
-  target.unknownReplies = state === "unknown" ? (target.unknownReplies || 0) + 1 : 0;
+  // cannot report its state. A missing callback is not equivalent evidence.
+  target.unknownReplies = (state === "unknown" || state === "unavailable") ? (target.unknownReplies || 0) + 1 : 0;
   if (!target.reused && target.unknownReplies >= 2) {
     completeTvConnection(target.ip, target.socket);
     return;
@@ -579,6 +593,9 @@ function startWakeSequence(previewMs) {
   installedApps = [];
   denied = false;
   powerState = "waking";
+  clearTimeout(wakeManualTimer);
+  wakeManualAvailable = false;
+  wakeManualTimer = setTimeout(offerManualWakeConnection, WAKE_MANUAL_DELAY_MS);
   wakeAttempts = 0;
   wakeTrace = { sent: 0, samsungSent: 0, rejections: 0, opened: false, authenticated: false,
     sawStandby: false, sawOn: false, sentReusedPowerOn: false, sentFreshPowerOn: false, reused };
@@ -682,7 +699,11 @@ function sendKey(key, previewMs = 0) {
     && stillCheckingWake(wakeProbeTarget) ? wakeProbeTarget : null;
   if ((!connected && !readyWakeChannel) || !socket || socket.readyState !== WebSocket.OPEN) {
     if (key === "KEY_POWER") startWakeSequence(previewMs);
-    else showToast("Conecte-se à TV antes de usar o controle.");
+    else if (key === "KEY_VOLUP" && window.SamsungRemoteNative && !connecting && !denied
+        && (powerState === "off" || powerState === "waking" || pausedTvReconnectIp === ui.ip.value.trim())
+        && hasSavedAuthorization(ui.ip.value.trim()) && tvWifiNetwork() !== "") {
+      connectToTv({ restart: true, recoveryKey: key });
+    } else showToast("Conecte-se à TV antes de usar o controle.");
     return;
   }
 
@@ -958,6 +979,25 @@ function completeTvConnection(ip, currentSocket) {
 function connectToTv(options = {}) {
   const automatic = options.automatic === true;
   refreshTvWifiNetwork();
+  const manualWakeRetry = !automatic && powerState === "waking" && wakeManualAvailable;
+  if (powerState === "turningOff") return;
+  if (manualWakeRetry || options.restart === true) {
+    const previous = socket;
+    socket = null;
+    standbyLink = null;
+    connected = false;
+    connecting = false;
+    powerState = "idle";
+    clearTimeout(connectionTimeout);
+    clearPowerOffTimer();
+    clearWakePowerProbe();
+    clearWakeRetryTimer();
+    clearReconnectTimer();
+    clearPowerActionPending();
+    if (previous && previous.readyState < WebSocket.CLOSING) {
+      try { previous.close(); } catch {}
+    }
+  }
   if (connecting || connected || (automatic && denied)) return;
   if (!automatic) {
     clearReconnectTimer();
@@ -1039,6 +1079,10 @@ function connectToTv(options = {}) {
   }
 
   const currentSocket = socket;
+  // Deliver an explicitly requested volume press only on the matching fresh
+  // handshake, while it is still timely and the app is in the foreground.
+  let recoveryKey = options.recoveryKey === "KEY_VOLUP" ? options.recoveryKey : null;
+  if (recoveryKey) setTimeout(() => { recoveryKey = null; }, 8000);
   const onConnectionTimeout = () => {
     if (currentSocket === socket && !connected) {
       const previouslyAuthorized = hasSavedAuthorization(ip);
@@ -1100,6 +1144,10 @@ function connectToTv(options = {}) {
         return;
       }
       completeTvConnection(ip, currentSocket);
+      if (recoveryKey && ui.ip.value.trim() === ip && document.visibilityState === "visible") {
+        sendKey(recoveryKey);
+      }
+      recoveryKey = null;
     } else if (eventName === "ed.installedApp.get") {
       const list = Array.isArray(data.data) ? data.data : [];
       if (list.length) installedApps = list;
@@ -1115,6 +1163,7 @@ function connectToTv(options = {}) {
         try { currentSocket.close(); } catch {}
         setStatus("connecting", "Aguardando a TV ligar",
           "A autorização foi recusada. Para permitir novamente, use Conectar à TV.");
+        offerManualWakeConnection();
         return;
       }
       reconnectAttempts = 0;
@@ -1167,8 +1216,8 @@ function connectToTv(options = {}) {
     installedApps = [];
 
     if (powerState === "waking") {
-      ui.connect.disabled = true;
-      ui.connect.textContent = "LIGANDO...";
+      ui.connect.disabled = !wakeManualAvailable;
+      ui.connect.textContent = wakeManualAvailable ? "CONECTAR AGORA" : "LIGANDO...";
       setStatus("connecting", "Aguardando a TV ligar", "A televisão ainda está iniciando. O aplicativo continuará tentando automaticamente.");
       scheduleReconnect(ip, "A TV ainda não respondeu.");
       return;
@@ -1293,7 +1342,8 @@ function setupDigitalRemote() {
   });
   const toggle = $("mobileSettings");
   toggle.addEventListener("click", () => {
-    if (connected || $("connectCta").hidden || powerState === "turningOff" || powerState === "waking") return;
+    if (connected || $("connectCta").hidden || powerState === "turningOff"
+      || (powerState === "waking" && !wakeManualAvailable)) return;
     if (window.matchMedia("(min-width: 701px)").matches) {
       ui.ip.focus({ preventScroll: true });
       return;

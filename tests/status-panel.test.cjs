@@ -189,7 +189,7 @@ test('Power keeps retrying past the former 30 second cutoff and reconnects once 
   t.power(); original.close(); t.power();
   t.advance(45000);
   assert.match(t.status(), /Aguardando a TV ligar/);
-  assert.equal(t.node('connectCta').hidden, true);
+  assert.equal(t.node('connectCta').hidden, false);
   assert.equal(t.opened(), false);
   assert.equal(t.wakes, 4);
   while (t.sockets.at(-1).readyState >= 2) t.advance(1000);
@@ -306,7 +306,7 @@ test('declining permission does not start a second pairing request, and wake pac
   first.open();
   first.emit('message', {data: JSON.stringify({event: 'ms.channel.unauthorized'})});
   assert.equal(t.status(), 'Aguardando a TV ligar');
-  assert.equal(t.node('connectCta').hidden, true);
+  assert.equal(t.node('connectCta').hidden, false);
   t.advance(11500);
   assert.equal(t.sockets.at(-1), first);
   assert.equal(t.wakes, 4);
@@ -788,4 +788,44 @@ test('volume uses only a fresh authorized channel and ends the stuck wake', () =
   t.power();
   assert.deepEqual(fresh.sent.filter(m => m.method === 'ms.remote.control').map(m => m.params.DataOfCmd),
     ['KEY_POWERON', 'KEY_VOLUP', 'KEY_POWER']);
+});
+
+test('Connect now can replace a blocked wake handshake without forgetting pairing', () => {
+  const t = setup({initialPower: null});
+  const old = t.paired('saved'); t.power(); old.close(); t.power(); t.advance(700);
+  const stalled = t.sockets.at(-1); stalled.open();
+  t.advance(7300);
+  assert.equal(t.node('connectCta').hidden, false);
+  t.button.click();
+  assert.equal(t.opened(), true);
+  assert.equal(t.node('connectButton').disabled, false);
+  t.connect();
+  const fresh = t.sockets.at(-1);
+  assert.notEqual(fresh, stalled);
+  assert.equal(new URL(fresh.url).searchParams.get('token'), 'saved');
+  fresh.open(); fresh.pair();
+  t.advance(130000);
+  assert.equal(t.status(), 'Conectado à TV');
+  assert.equal(fresh.sent.filter(m => m.method === 'ms.remote.control').length, 0);
+});
+
+test('volume reconnects to the known TV after standby without sending Power or repeating the press', () => {
+  const t = setup(); const old = t.paired('saved');
+  t.power(); old.close();
+  t.volumeUp(); t.volumeUp();
+  const fresh = t.sockets.at(-1);
+  assert.notEqual(fresh, old); assert.equal(t.wakes, 0);
+  assert.equal(new URL(fresh.url).searchParams.get('token'), 'saved');
+  fresh.open(); assert.equal(fresh.sent.length, 0);
+  fresh.pair();
+  assert.deepEqual(fresh.sent.filter(m => m.method === 'ms.remote.control').map(m => m.params.DataOfCmd), ['KEY_VOLUP']);
+  assert.equal(t.status(), 'Conectado à TV');
+});
+
+test('a broken power status endpoint does not block a freshly authorized remote', () => {
+  const t = setup({initialPower: 'unavailable'});
+  const old = t.paired(); t.power(); old.close(); t.power(); t.advance(700);
+  const remote = t.sockets.at(-1); remote.open(); remote.pair();
+  t.advance(3000);
+  assert.equal(t.status(), 'Conectado à TV');
 });
