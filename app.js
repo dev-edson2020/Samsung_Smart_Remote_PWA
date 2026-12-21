@@ -422,11 +422,11 @@ function readWakePower(target) {
   if (!stillCheckingWake(target)) return;
   const request = ++wakeProbeSeq;
   wakeProbeRequest = request;
-  wakeProbeTimer = setTimeout(() => window.receiveTvPowerState(request, "unknown"), 5000);
+  wakeProbeTimer = setTimeout(() => window.receiveTvPowerState(request, "timeout"), 5000);
   try {
     window.SamsungRemoteNative.requestTvPowerState(target.ip, request);
   } catch {
-    window.receiveTvPowerState(request, "unknown");
+    window.receiveTvPowerState(request, "timeout");
   }
 }
 
@@ -435,6 +435,13 @@ window.receiveTvPowerState = (request, state) => {
   if (!target || request !== wakeProbeRequest || !stillCheckingWake(target)) return;
   clearTimeout(wakeProbeTimer);
   wakeProbeRequest = 0;
+  // A fresh, authorized channel is usable even when the TV's power API
+  // explicitly reports no state. No reply at all is not equivalent evidence.
+  target.unknownReplies = state === "unknown" ? (target.unknownReplies || 0) + 1 : 0;
+  if (!target.reused && target.unknownReplies >= 2) {
+    completeTvConnection(target.ip, target.socket);
+    return;
+  }
   if (state === "on") {
     if (wakeTrace) wakeTrace.sawOn = true;
     if (target.firstOn) {
@@ -462,7 +469,8 @@ window.receiveTvPowerState = (request, state) => {
   }
   setStatus("connecting", "Aguardando a TV ligar",
     state === "standby" ? "A TV respondeu pela rede, mas ainda está em espera."
-      : "A TV respondeu pela rede, mas ainda não confirmou que ligou.");
+      : target.reused ? "A TV ainda não confirmou que ligou."
+        : "Se a imagem da TV já apareceu, toque em Volume para usar o controle.");
   wakeProbeTimer = setTimeout(() => readWakePower(target), 3000);
 };
 
@@ -668,7 +676,11 @@ function sendKey(key, previewMs = 0) {
 
   if (key === "KEY_POWER") closeConnectionPanel();
 
-  if (!connected || !socket || socket.readyState !== WebSocket.OPEN) {
+  // A deliberate non-Power key can use a fresh authenticated channel. Never
+  // promote a stale standby socket or turn a waiting Power tap into Power Off.
+  const readyWakeChannel = key !== "KEY_POWER" && wakeProbeTarget && !wakeProbeTarget.reused
+    && stillCheckingWake(wakeProbeTarget) ? wakeProbeTarget : null;
+  if ((!connected && !readyWakeChannel) || !socket || socket.readyState !== WebSocket.OPEN) {
     if (key === "KEY_POWER") startWakeSequence(previewMs);
     else showToast("Conecte-se à TV antes de usar o controle.");
     return;
@@ -686,6 +698,7 @@ function sendKey(key, previewMs = 0) {
       setPowerActionPending(6500);
     }
     socket.send(JSON.stringify(payload));
+    if (readyWakeChannel) completeTvConnection(readyWakeChannel.ip, readyWakeChannel.socket);
     if (key === "KEY_POWER" && powerState === "turningOff") {
       standbyLink = { ip: ui.ip.value.trim(), socket };
     }

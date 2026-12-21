@@ -89,6 +89,7 @@ function setup({wakeResult = 'sent', initialPower = 'on', savedTokens = new Map(
     netOffline: () => { ctx.navigator.onLine = false; ctx.handleConnectionOffline?.(); },
     launch: name => ctx.launchApp(name),
     power: () => ctx.sendKey('KEY_POWER'),
+    volumeUp: () => ctx.sendKey('KEY_VOLUP'),
     back: () => ctx.dismissConnectionUi(),
     paired(token = '789') { ctx.connectToTv(); const s = sockets.at(-1); s.open(); s.pair(token); return s; }
   };
@@ -751,4 +752,40 @@ test('a shortcut on a TV that sent no reusable token cannot open another pairing
   await t.launch('NETFLIX');
   assert.equal(t.sockets.length, 1);
   assert.ok(s.sent.some(m => m.params?.event === 'ed.apps.launch'));
+});
+
+test('fresh authenticated wake with no power state restores the remote and permits power off', () => {
+  const t = setup({initialPower: 'unknown'});
+  const old = t.paired();
+  t.power(); old.close(); t.power(); t.advance(700);
+  const fresh = t.sockets.at(-1);
+  fresh.open(); fresh.pair();
+  assert.equal(t.status(), 'Aguardando a TV ligar');
+  t.advance(3000);
+  assert.equal(t.status(), 'Conectado à TV');
+  t.volumeUp(); t.power();
+  assert.deepEqual(fresh.sent.filter(m => m.method === 'ms.remote.control').map(m => m.params.DataOfCmd),
+    ['KEY_VOLUP', 'KEY_POWER']);
+  t.advance(120000);
+  assert.equal(t.status(), 'TV em espera');
+});
+
+test('volume uses only a fresh authorized channel and ends the stuck wake', () => {
+  const t = setup({initialPower: null});
+  const old = t.paired();
+  t.power(); t.advance(4500); t.power();
+  t.volumeUp();
+  assert.equal(old.sent.filter(m => m.params?.DataOfCmd === 'KEY_VOLUP').length, 0);
+  old.close(); t.advance(1500);
+  const fresh = t.sockets.at(-1);
+  fresh.open(); t.volumeUp(); t.power();
+  assert.equal(fresh.sent.filter(m => m.method === 'ms.remote.control').length, 0);
+  fresh.pair(); t.reportPower('standby');
+  t.volumeUp();
+  assert.equal(t.status(), 'Conectado à TV');
+  t.advance(150000);
+  assert.equal(t.status(), 'Conectado à TV');
+  t.power();
+  assert.deepEqual(fresh.sent.filter(m => m.method === 'ms.remote.control').map(m => m.params.DataOfCmd),
+    ['KEY_POWERON', 'KEY_VOLUP', 'KEY_POWER']);
 });

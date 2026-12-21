@@ -401,11 +401,12 @@ public class MainActivity extends Activity {
         public void requestTvPowerState(String ip, int request) {
             if (!isPrivateIpv4(ip) || !ip.equals(expectedTvIp) || request <= 0) return;
             ioExecutor.execute(() -> {
-                String state = "unknown";
+                String state = "unavailable";
                 try {
                     String value = fetchTvDevice(ip, 2200).optString("PowerState", "").trim().toLowerCase(Locale.US);
                     if ("on".equals(value)) state = "on";
-                    if ("off".equals(value) || "standby".equals(value)) state = "standby";
+                    else if ("off".equals(value) || "standby".equals(value)) state = "standby";
+                    else state = "unknown";
                 } catch (Exception ignored) { }
                 final String result = state;
                 runOnUiThread(() -> {
